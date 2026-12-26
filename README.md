@@ -58,7 +58,7 @@ Głosy zwierząt i szum wody: nagrania z Freesound, iNaturalist, xeno-canto i Wi
 - Gatunek drzewa jest znany w lasach państwowych i dla pomników przyrody. Poza nimi wynika z rodzaju miejsca: na mokradłach olsza i wierzba, przy drogach głównie lipa, klon i jesion.
 - Bryła budynku, dach, lukarny i kominy są dopasowane do punktów skaningu z 2022 roku (88% punktów ma w aplikacji swój dach; połowa z nich leży najwyżej 0,06 m od niego, trzy czwarte najwyżej 0,13 m). Nowsze budynki mają wysokość wyliczoną z liczby kondygnacji. Okna, drzwi i barwy ścian są wymyślone.
 - Szopy, których nie ma w żadnym rejestrze, pochodzą z samego skaningu. Rozebrane po 2022 roku mogą więc nadal stać.
-- Chodniki, parkingi i podwórza rozpoznaje program: po tym, jak podłoże odbija laser i czy jest zielone na zdjęciu. Podział na kostkę i żwir jest przybliżony, a gołą ziemię pod drzewami i w ogrodach program czasem bierze za utwardzoną.
+- Chodniki, parkingi i podwórza rozpoznaje program: po tym, jak podłoże odbija laser i czy jest zielone na zdjęciu. Nawierzchnia większych placów pochodzi z BDOT10k, poza nimi podział na asfalt, kostkę i żwir jest przybliżony. Gołą ziemię pod drzewami i w ogrodach program czasem bierze za utwardzoną.
 - Pień, który według pomiaru wypadał na jezdni, stoi na jej skraju.
 - Deklaracja mówi, co rośnie na polu w 2026 roku. Pola bez deklaracji wyglądają jak pszenica, a karta miejsca nazywa je gruntem ornym.
 - Przebieg linii energetycznych pochodzi z BDOT10k. Słupy między załamaniami linii stoją tam, gdzie skaner widział wysoki przedmiot, a bez takiego śladu w typowych odstępach.

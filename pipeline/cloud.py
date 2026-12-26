@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The raw points of the laser scan: those on roofs, sorted so that a building finds its own quickly, and how brightly
 the ground reflects the laser (asphalt is dark, grass is bright, shadows do not matter)."""
-import glob, os
+import glob, math, os
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from osgeo import gdal
@@ -42,6 +42,15 @@ def main():
     for g, a in geo.bdot('BUWT_P'):
         if a['RODZAJ'] != 'turbina wiatrowa':
             roof = roof[(abs(roof[:, 0] - g.GetX()) > 3.5) | (abs(roof[:, 1] - g.GetY()) > 3.5)]
+    # The scan takes the deck of a bridge for a roof.
+    for g, a in geo.bdot('BUIN_L'):
+        for pts in geo.lines(g):
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                l = math.dist((ax, ay), (bx, by)) or 1
+                u, v = (bx - ax) / l, (by - ay) / l
+                dx, dy = roof[:, 0] - ax, roof[:, 1] - ay
+                along, side = dx * u + dy * v, dy * u - dx * v
+                roof = roof[(along < -4) | (along > l + 4) | (abs(side) > (a['SZEROKOSC'] or 3) / 2 + 2.5)]
     square = (roof[:, 1] // SQUARE).astype(int) * (ACROSS // SQUARE) + (roof[:, 0] // SQUARE).astype(int)
     order = np.argsort(square, kind='stable')
     np.save(os.path.join(WORK, 'roof.npy'), roof[order])

@@ -6,7 +6,7 @@ import numpy as np
 from osgeo import ogr
 from scipy import ndimage
 from config import OUT, CELL, W, H
-import cloud, geo, rasters
+import cloud, geo, rasters, ways
 
 HOUSE, BARN, BLOCK, CHURCH, SHED, STACK = range(6)       # as in src/buildings.js; the last one is a chimney
 FARM = {'budynek gospodarczy', 'budynek produkcyjny zwierząt hodowlanych', 'magazyn', 'młyn', 'elewator', 'wiatrak'}
@@ -410,6 +410,25 @@ def forgotten(parts):
     return out
 
 
+def off_roads(found):
+    """Without what stands on a road: small bridges, lorries."""
+    grid, out = {}, []
+    for kind, wide, _, pts in ways.lines():
+        for k in range(len(pts) - 1):
+            g = ogr.CreateGeometryFromWkt('LINESTRING(' + ','.join(f'{x} {y}' for x, y in pts[k:k + 2]) + ')').Buffer(wide / 2)
+            x0, x1, y0, y1 = g.GetEnvelope()
+            for i in range(int(x0 // 50), int(x1 // 50) + 1):
+                for j in range(int(y0 // 50), int(y1 // 50) + 1):
+                    grid.setdefault((i, j), []).append(g)
+    for p in found:
+        g = ogr.CreateGeometryFromWkt('POLYGON((' + ','.join(f'{x} {y}' for x, y in p + p[:1]) + '))')
+        x0, x1, y0, y1 = g.GetEnvelope()
+        near = [q for i in range(int(x0 // 50), int(x1 // 50) + 1) for j in range(int(y0 // 50), int(y1 // 50) + 1) for q in grid.get((i, j), ())]
+        if all(g.Intersection(q).Area() < .04 * area(p) for q in near):
+            out.append(p)
+    return out
+
+
 def plans(parts):
     """The rectangles under all roofs as geometries."""
     out = []
@@ -444,7 +463,7 @@ def buildings():
             jobs += [(geo.points(p)[:-1], 'garaż', 1, p.Area()) for p in geo.polygons(g) if p.Area() > 12]
     with ProcessPoolExecutor(20) as pool:
         out = [r for part in pool.map(measured, jobs, chunksize=16) for r in part]
-        more = forgotten(np.array(out))
+        more = off_roads(forgotten(np.array(out)))
         # Long and narrow ones are garages.
         more = [(p, 'garaż' if min(math.dist(p[0], p[1]), math.dist(p[1], p[2])) < 7.5 else 'budynek gospodarczy', 1, area(p), True) for p in more if fits(p)]
         out += [r for part in pool.map(measured, more, chunksize=16) for r in part]

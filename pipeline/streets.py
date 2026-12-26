@@ -6,9 +6,10 @@ import contourpy
 import numpy as np
 from osgeo import gdal, ogr
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from config import CELL, W, H
 from land import Canvas, FIELDS, K, WATER
-from ways import ASPHALT, PAVED, GRAVEL, DIRT, SURFACE, inside, simplify
+from ways import ASPHALT, PAVED, SLABS, GRAVEL, DIRT, SURFACE, inside, simplify
 import geo, rasters
 
 PX = .5                                                  # metres
@@ -41,11 +42,11 @@ def soft(bright, green):
     return np.where(green > .2, 1, np.where(np.isnan(both), np.where(np.isnan(a), b, a), both))
 
 
-def resampled(pts):
-    """Points every STEP metres, their direction."""
+def resampled(pts, step=STEP):
+    """Points every two metres or so, their direction."""
     p = np.array(pts)
     run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
-    s = np.linspace(0, run[-1], max(2, round(run[-1] / STEP) + 1))
+    s = np.linspace(0, run[-1], max(2, round(run[-1] / step) + 1))
     q = np.stack([np.interp(s, run, p[:, 0]), np.interp(s, run, p[:, 1])], 1)
     wide = np.stack([ndimage.gaussian_filter1d(q[:, k], 1.5, mode='nearest') for k in (0, 1)], 1)
     t = np.gradient(wide, axis=0)
@@ -108,7 +109,24 @@ def fit(way):
     return kind, main, q, n, ndimage.gaussian_filter1d(shift, 4, mode='nearest'), ndimage.median_filter(width, min(15, len(q)), mode='nearest')
 
 
-def fitted(flat, bridges):
+def beside(p, wide, walls, owner, houses):
+    """How far the points of a road have to move to keep its edge off the walls, two metres at most."""
+    total = np.zeros_like(p)
+    for _ in range(6):
+        d, k = walls.query(p + total)
+        need = wide / 2 + .15 - d
+        push = np.zeros_like(p)
+        for i in np.nonzero(need > 0)[0]:
+            x, y = p[i] + total[i]
+            if not houses[owner[k[i]]].Contains(ogr.CreateGeometryFromWkt(f'POINT({x} {y})')):      # a road through a gate stays
+                push[i] = ((x, y) - walls.data[k[i]]) / max(d[i], .01) * need[i]
+        if not push.any():
+            break
+        total += 1.4 * ndimage.gaussian_filter1d(push, 1.5, axis=0, mode='nearest')
+    return total * np.minimum(1, 2 / np.maximum(np.hypot(*total.T), 1e-6))[:, None]
+
+
+def fitted(flat, bridges, houses):
     """All roads moved: [(kind, width, main road, points)]. Those that meet still do."""
     with ProcessPoolExecutor(24) as pool:
         found = list(pool.map(fit, flat, chunksize=8))
@@ -124,6 +142,8 @@ def fitted(flat, bridges):
         a = sum((w * np.outer(n, n) for n, s, w in ways), .15 * np.eye(2) * sum(w for *_, w in ways))
         moved[p] = np.linalg.solve(a, sum(w * n * s for n, s, w in ways))
     decks = [np.array(b) for b in bridges]
+    outlines = [resampled(geo.points(g), .4)[0] for g in houses]
+    walls, owner = cKDTree(np.concatenate(outlines)), np.repeat(np.arange(len(houses)), [len(o) for o in outlines])
     out = []
     for kind, main, q, n, shift, width in found:
         v = n * shift[:, None]
@@ -133,25 +153,27 @@ def fitted(flat, bridges):
             t = t * t * (3 - 2 * t)
             v = v * t + moved.get(key(q[end]), np.zeros(2)) * (1 - t)
         # Bridges stay where they are, and the road on them.
+        free = np.ones((len(q), 1))
         for b in decks:
             if (abs(q - b.mean(0)).min(0) < 60).all():
                 d = np.min([np.hypot(*(q - (b[0] + (b[-1] - b[0]) * s)).T) for s in np.linspace(0, 1, 9)], 0)
-                v = v * np.clip((d - 6) / 12, 0, 1)[:, None]
-        p = q + v
-        start = 0
+                free *= np.clip((d - 6) / 12, 0, 1)[:, None]
+        p = q + v * free
+        start, pieces = 0, []
         while start < len(p) - 1:
             # One width as long as it differs by less than 60 cm, for 30 m at least.
             end = start + 1
             while end < len(p) - 1 and (end - start < 15 or len(p) - end < 15 or abs(width[end] - np.median(width[start:end])) < .6):
                 end += 1
-            out.append((kind, round(float(np.median(width[start:end + 1])), 1), main, simplify([tuple(c) for c in p[start:end + 1]], .15)))
+            pieces.append((start, end, round(float(np.median(width[start:end + 1])), 1)))
             start = end
+        p = p + beside(p, np.array([pieces[0][2]] + [w for a, b, w in pieces for _ in range(a, b)]), walls, owner, houses) * free
+        out += [(kind, w, main, simplify([tuple(c) for c in p[a:b + 1]], .15)) for a, b, w in pieces]
     return out
 
 
 def clear(roads, x, y, h, r):
     """Trunks do not stand on a road: the crown above it belongs to a tree at its edge. New x, y, and which trees stay."""
-    from scipy.spatial import cKDTree
     a, b, half = [], [], []
     for kind, wide, _, pts in roads:
         for p, q in zip(pts, pts[1:]):
@@ -189,9 +211,34 @@ def clear(roads, x, y, h, r):
     return at[:, 0], at[:, 1], stay
 
 
+def grown(mask, by):
+    """The mask with an edge that lies so many metres further out, or further in."""
+    if not mask.any() or mask.all():
+        return mask
+    return ndimage.distance_transform_edt(~mask) * PX <= by if by > 0 else ndimage.distance_transform_edt(mask) * PX > -by
+
+
+def large(mask, least):
+    """Its pieces of so many square metres or more."""
+    mark, count = ndimage.label(mask, np.ones((3, 3)))
+    keep = np.bincount(mark.ravel(), minlength=count + 1) * PX * PX >= least
+    keep[0] = False
+    return keep[mark]
+
+
+def plain(rings):
+    """An outline and its holes [(points, size)] with fewer points, but none that cross."""
+    for part in (1, .5, .25, 0):
+        out = [q for q in (simplify(r, part * (.5 if s > 40 else .2)) for r, s in rings) if len(q) > 3]
+        q = [[(round(x, 1), round(y, 1)) for x, y in r] for r in out]
+        if ogr.CreateGeometryFromWkt('POLYGON(' + ','.join('(' + ','.join(f'{x} {y}' for x, y in r + r[:1]) + ')' for r in q) + ')').IsValid():
+            break
+    return out
+
+
 def tile(job):
     """Hard ground beside the roads in one square: {kind: [[outer ring, holes...]]}, and the trees that cannot stand on it."""
-    x0, y0, roads, houses, pits, squares, graves = job
+    x0, y0, roads, houses, pits, squares, barred = job
     gdal.PushErrorHandler('CPLQuietErrorHandler')
     a0, b0, a1, b1 = max(0, x0 - EDGE), max(0, y0 - EDGE), min(int(W * CELL), x0 + TILE + EDGE), min(int(H * CELL), y0 + TILE + EDGE)
     shape = round((b1 - b0) / PX), round((a1 - a0) / PX)
@@ -212,20 +259,20 @@ def tile(job):
     s = np.where(ndimage.gaussian_filter(known.astype(np.float32), 1) > .15, s, wider)
     built = c.burn([(g, 1) for g in houses]) > 0
     ways = [(g, r, k) for g, r, k in shapes if k != DIRT]
-    near = ndimage.distance_transform_edt(~built) * PX < 25
-    near |= c.burn([(g.Buffer(r + 7), 1) for g, r, k in ways if k in (ASPHALT, PAVED) and r > 1.2]) > 0
+    near = village = ndimage.distance_transform_edt(~built) * PX < 25
+    near = near | c.burn([(g.Buffer(r + 7), 1) for g, r, k in ways if k in (ASPHALT, PAVED) and r > 1.2]) > 0
     cover = np.load(os.path.join(rasters.SHAPES, 'ground.npy'), mmap_mode='r')
     j, i = (np.clip(np.round((np.arange(n) * PX + PX / 2 + o) / CELL).astype(int), 0, top - 1) for n, o, top in ((shape[0], b0, H), (shape[1], a0, W)))
     ground = cover[np.ix_(j, i)]
     wild = np.isin(ground, [*FIELDS, *(K[n] for n in ('leafy', 'conifer', 'mixed', 'marsh', 'reed', 'pit', 'thicket', 'orchard', 'pitch'))]) | (ground >= WATER)
     wild &= c.burn([(g.Buffer(r + 4), 1) for g, r, k in ways if r > 1.2]) == 0
-    near |= c.burn([(ogr.CreateGeometryFromWkb(g), 1) for g in squares]) > 0
-    wild |= c.burn([(ogr.CreateGeometryFromWkb(g), 1) for g in graves]) > 0
+    near |= c.burn([(ogr.CreateGeometryFromWkb(g), 1) for g, _ in squares]) > 0
+    wild |= c.burn([(ogr.CreateGeometryFromWkb(g), 1) for g in barred]) > 0
     hard = (s < .5) & near & ~wild & ~built
     outer = c.burn([(g.Buffer(r + .4), 1) for g, r, k in shapes]) > 0
     inner = c.burn([(g.Buffer(max(r - .4, .2)), 1) for g, r, k in shapes]) > 0
-    # Under crowns and in the shade there are leaves and bare soil too: only the four metres next to a road, a wall or paving that the photo shows count.
-    hard &= ndimage.binary_dilation(hard & (green < .12) | outer | built, np.ones((3, 3)), 8, mask=hard | outer | built)
+    # Under crowns and in the shade there are leaves and bare soil too: only the four metres next to a wall, a street or paving that the photo shows count.
+    hard &= ndimage.binary_dilation(hard & (green < .12) | outer & village | built, np.ones((3, 3)), 8, mask=hard | outer | built)
     core = ndimage.binary_opening(hard & ~outer, np.ones((3, 3)))
     mark, count = ndimage.label(core, np.ones((3, 3)))
     big = np.bincount(mark.ravel(), minlength=count + 1) * PX * PX > 9
@@ -239,51 +286,70 @@ def tile(job):
     small = np.bincount(mark.ravel(), minlength=count + 1) * PX * PX < 5
     small[0] = False
     full |= small[mark] & ~inner
-    leaves, gone, holes = ndimage.gaussian_filter(np.nan_to_num(raw), 1.5), [], np.zeros_like(full)
+    # Cars, lamps and shadows leave ragged edges, the real ones are even.
+    solid = grown(grown(grown(full | inner | built, .6), -1.3), .7)
+    full = solid & ~inner & ~built & ~wild
+    full = large(full, 60) | large(full & ndimage.binary_dilation(large(full, 8) & ndimage.binary_dilation(inner | built, np.ones((3, 3)), 2), np.ones((3, 3)), 200, mask=full), 8)
+    # A tree in the pavement has its own piece of soil.
+    leaves, gone, soil = ndimage.gaussian_filter(np.nan_to_num(raw), 1.5), [], np.ones(shape, np.float32)
     for x, y, h, n in pits:
         qy, qx = int((y - b0) / PX), int((x - a0) / PX)
-        if 0 <= qy < shape[0] and 0 <= qx < shape[1] and full[max(0, qy - 1):qy + 2, max(0, qx - 1):qx + 2].any():
+        if 0 <= qy < shape[0] and 0 <= qx < shape[1]:
             if full[qy, qx] and leaves[qy, qx] < (.1 if h < 4.5 else .02) and (h < 4.5 or photo[:, qy, qx].sum() > 330):
                 gone.append(n)                           # it was a van, or it has been felled since
-            else:                                        # a tree in the pavement has its own piece of soil
-                v, u = np.ogrid[max(0, qy - 2):qy + 3, max(0, qx - 2):qx + 3]
-                holes[max(0, qy - 2):qy + 3, max(0, qx - 2):qx + 3] |= (np.hypot(b0 + (v + .5) * PX - y, a0 + (u + .5) * PX - x) < 1.1)[:shape[0] - max(0, qy - 2), :shape[1] - max(0, qx - 2)]
-    full &= ~holes
+            else:
+                at = np.s_[max(0, qy - 5):min(qy + 6, shape[0]), max(0, qx - 5):min(qx + 6, shape[1])]
+                v, u = np.ogrid[at]
+                soil[at] = np.minimum(soil[at], np.hypot(b0 + (v + .5) * PX - y, a0 + (u + .5) * PX - x) - 1.1 + .5)
     if not full.any():
         return {}, gone
     def calm(a, where, r):
         k = np.isfinite(a) & where
         share = ndimage.gaussian_filter(k.astype(np.float32), r)
         return np.where(share > .02, ndimage.gaussian_filter(np.where(k, a, 0), r) / np.maximum(share, 1e-6), np.nan)
-    # Asphalt is as dark as the road it belongs to.
+    # Asphalt is as dark as the road it belongs to. Beside the roads there is only a place that is wide enough to turn on.
     road = c.burn([(g.Buffer(max(r - .7, .5)), 1) for g, r, k in ways if k == ASPHALT]) > 0
     own = calm(bright, road, 12)
-    level = calm(bright, full, 1.6)
+    level = calm(bright, full, 5)
     dark = full & (level < np.where(np.isnan(own), DARK, np.minimum(own + 6, 178))) & (crowns < .35)
-    dark = ndimage.binary_opening(ndimage.binary_closing(dark, np.ones((3, 3)), 2), np.ones((3, 3)), 2) & full
+    dark = large(grown(grown(dark, -2.5), 3.5) & dark, 150)
+    dark = grown(grown(dark, 1.5), -1.5) & full
     mark, count = ndimage.label(dark, np.ones((3, 3)))
-    small = np.bincount(mark.ravel(), minlength=count + 1) * PX * PX < 400
     touch = np.zeros(count + 1, bool)
-    touch[np.unique(mark[ndimage.binary_dilation(road, iterations=4)])] = True
-    dark &= ~(small & ~touch)[mark]
+    touch[np.unique(mark[grown(road, 2)])] = True
+    dark &= touch[mark] | large(dark, 500)
+    known = [(ogr.CreateGeometryFromWkb(g), 1 + (k == ASPHALT)) for g, k in squares if k]
+    if known:
+        known = c.burn(known)
+        dark = (dark | (known == 2)) & full & (known != 1)
+    # Kerbs are round where roads meet.
+    whole = c.burn([(g.Buffer(r), 1) for g, r, k in ways if k == ASPHALT]) > 0
+    meet = c.burn([(ogr.CreateGeometryFromWkt(f'POINT({p[e][0]} {p[e][1]})').Buffer(w / 2 + 7), 1) for k, w, _, p in roads for e in (0, -1) if k == ASPHALT and w > 2.4]) > 0
+    dark |= grown(grown(whole, 5), -5) & meet & full
+    dark |= full & ~dark & ~large(full & ~dark, 12) & grown(dark, 1)
     # Bare ground is yellower than paving.
-    light = photo.sum(0)
-    brown = calm(np.where(light > 330, (photo[1] - photo[2]) / np.maximum(light, 1), np.nan), full & ~dark, 8) > .031
-    out = {}
-    for kind, mask in ((GRAVEL, full & ~dark & brown), (PAVED, full & ~dark & ~brown), (ASPHALT, dark)):
-        # The layers above cover the seam.
-        mask = ndimage.binary_dilation(mask, np.ones((3, 3)), mask=full) if kind != ASPHALT else mask
-        z = ndimage.gaussian_filter(mask.astype(np.float32), .8)
-        # Its own square and half a metre more.
+    light, rest = photo.sum(0), full & ~dark
+    brown = rest & (calm(np.where(light > 330, (photo[1] - photo[2]) / np.maximum(light, 1), np.nan), rest, 10) > .031)
+    brown = large(grown(grown(brown, -1.5), 2.5) & brown, 80)
+    brown |= rest & ~brown & ~large(rest & ~brown, 40) & grown(brown, 1)
+    order, out = [DIRT, GRAVEL, SLABS, PAVED, ASPHALT], {}
+    above = c.burn([(g.Buffer(max(r - .4, .2)), order.index(k) + 1) for g, r, k in sorted(shapes, key=lambda q: order.index(q[2]))])
+    for kind, mask in ((GRAVEL, brown), (PAVED, rest & ~brown), (ASPHALT, dark)):
+        if not mask.any():
+            continue
+        # It goes on for a bit under walls and under what is painted later, so no gap opens at the seam.
+        mask = ndimage.binary_dilation(mask, np.ones((3, 3)), 3, mask=mask | built | (above > order.index(kind)) | (full if kind != ASPHALT else False))
+        z = np.minimum(ndimage.gaussian_filter(mask.astype(np.float32), 2), soil)
+        # Its own square and a metre more.
         u0, v0, u1, v1 = (round(v / PX) for v in (x0 - a0, y0 - b0, min(x0 + TILE, a1) - a0, min(y0 + TILE, b1) - b0))
-        u0, v0, u1, v1 = max(u0 - 1, 0), max(v0 - 1, 0), min(u1 + 1, shape[1]), min(v1 + 1, shape[0])
+        u0, v0, u1, v1 = max(u0 - 2, 0), max(v0 - 2, 0), min(u1 + 2, shape[1]), min(v1 + 2, shape[0])
         z = np.pad(z[v0:v1, u0:u1], 1)
         points, offsets = contourpy.contour_generator(z=z, fill_type='OuterOffset').filled(.5, 9)
         for p, o in zip(points, offsets):
-            rings = [simplify([(a0 + (u0 + u - .5) * PX, b0 + (v0 + v - .5) * PX) for u, v in p[m:n]], .22) for m, n in zip(o, o[1:])]
+            rings = [[(a0 + (u0 + u - .5) * PX, b0 + (v0 + v - .5) * PX) for u, v in p[m:n]] for m, n in zip(o, o[1:])]
             size = [abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:]))) / 2 for r in rings]
-            if size[0] > 4:
-                out.setdefault(kind, []).append([r for r, s_ in zip(rings, size) if len(r) > 3 and s_ > .4])
+            if size[0] > 6:
+                out.setdefault(kind, []).append(plain([(r, s_) for r, s_ in zip(rings, size) if s_ > .4]))
     return out, gone
 
 
@@ -305,9 +371,10 @@ def areas(roads, houses, x, y, h):
         i, j = int(p[0] // TILE), int(p[1] // TILE)
         if (i, j) in grid:
             put(2, (p[0], p[0], p[1], p[1]), p)
-    for g, _ in geo.bdot('PTPL_A'):
-        put(3, g.GetEnvelope(), g.ExportToWkb())
-    for g, _ in geo.bdot('KUSC_A'):
+    for g, a in geo.bdot('PTPL_A'):
+        put(3, g.GetEnvelope(), (g.ExportToWkb(), SURFACE.get(a['MATERIALNAWIERZCHNI'])))
+    # Leaves on graves and water are dark too.
+    for g in [g for c in ('KUSC_A', 'PTWP_A') for g, _ in geo.bdot(c)] + [g.Buffer(a['SZEROKOSC'] / 2 + 1) for c in ('SWRS_L', 'SWKN_L') for g, a in geo.bdot(c) if a['POLOZENIE'] == 'na powierzchni']:
         put(4, g.GetEnvelope(), g.ExportToWkb())
     jobs = [(i * TILE, j * TILE, *q) for (i, j), q in sorted(grid.items()) if (q[0] or q[1]) and 0 <= i * TILE < W * CELL and 0 <= j * TILE < H * CELL]
     out, seen, stay = {ASPHALT: [], PAVED: [], GRAVEL: []}, set(), np.ones(len(x), bool)

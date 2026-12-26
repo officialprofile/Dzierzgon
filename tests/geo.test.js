@@ -124,6 +124,12 @@ test('squares have holes, and two that overlap are one', () => {
   const at = areaIndex([[box(10, 10, 110, 90), box(40, 40, 60, 60).reverse()], [box(105, 10, 200, 90).reverse()]], 1000, 1000);
   for (const [x, n, inside] of [[20, 20, true], [50, 50, false], [39, 50, true], [107, 50, true], [150, 80, true], [205, 50, false], [150, 95, false], [5, 5, false]]) assert.equal(at(x, n) < 0, inside, `${x} ${n}`);
   assert.ok(Math.abs(at(9.2, 30) - .8) < 1e-9 && Math.abs(at(10.5, 30) + .5) < 1e-9 && at(600, 600) === FAR);
+  // Edges at 45 degrees are common: this one once ran right through a corner of the index.
+  const a = [11103.2, 8367.2], b = [11104.8, 8368.8];
+  for (const ring of [[b, a, [11090, 8367.2], [11090, 8390], [11104.8, 8390], b], [a, b, [11130, 8368.8], [11130, 8350], [11103.2, 8350], a]]) {
+    const one = areaIndex([[ring]], 20000, 24000);
+    assert.ok(one(11110, 8380) > 0 && one(11118, 8370) > 0 && one(ring[2][0] < 11100 ? 11104.7 : 11110, ring[2][0] < 11100 ? 8380 : 8368.7) < 0);
+  }
 });
 
 test('nothing grows on roads and squares', built, () => {
@@ -222,6 +228,19 @@ test('houses have the roofs that were measured', built, () => {
   // The tower of the church of the Holy Trinity rises 30 m over the street.
   const tower = all.filter(k => (col(7, k) & 7) === 3 && Math.hypot(col(0, k) / 10 - 10636, col(1, k) / 10 - 8480) < 5).map(k => (col(5, k) + col(6, k)) / 10);
   assert.ok(Math.max(...tower) > 55, `${tower}`);
+});
+
+test('no building stands in the street', built, () => {
+  const a = new Int32Array(unpacked('buildings.gz')), count = a.length / 9, {lines} = read('roads.json');
+  const street = distanceIndex(['asphalt', 'paved'].flatMap(k => lines[k]).map(([w, ...p]) => ({p: decode(p), w: [w / 10, w / 10]})), 20000), wrong = [];
+  for (let k = 0; k < count; k++) {
+    const [x, n, w, l] = [0, 1, 2, 3].map(c => a[c * count + k] / 10), turn = a[4 * count + k] / 1000, c = Math.cos(turn), s = Math.sin(turn);
+    let deep = 0;
+    for (let u = -w / 2; u <= w / 2; u += Math.min(1, w / 2)) for (let v = -l / 2; v <= l / 2; v += Math.min(1, l / 2)) deep = Math.min(deep, street(x + u * c - v * s, n + u * s + v * c));
+    if (deep < -.6) wrong.push([x, n, deep]);
+  }
+  // A path may lead to a door.
+  assert.ok(wrong.length <= 3, JSON.stringify(wrong));
 });
 
 test('roads, sights and photographs', built, () => {

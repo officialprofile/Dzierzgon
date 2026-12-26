@@ -105,7 +105,7 @@ def main():
     # high: the trees above each square metre, for the floor of the woods, for shadows and for the sounds.
     high, (x, y, h, r, species) = trees.trees(ground, surface, kind, wet, houses)
     np.save(os.path.join(rasters.SHAPES, 'ground.npy'), kind)
-    flat = streets.fitted(ways.lines(), [geo.points(g) for g, _ in geo.bdot('BUIN_L')])
+    flat = streets.fitted(ways.lines(), [geo.points(g) for g, _ in geo.bdot('BUIN_L')], houses)
     x, y, stay = streets.clear(flat, x, y, h, r)
     x, y, h, r, species = (a[stay] for a in (x, y, h, r, species))
     squares, stay = streets.areas(flat, houses, x, y, h)
