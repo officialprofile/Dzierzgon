@@ -18,7 +18,7 @@ import {MONTHS} from './season.js';
 import {decode, distanceIndex} from './paths.js';
 import {createPace} from './pace.js';
 import {createStreams, sunkIn} from './water.js';
-import {createPaving} from './paving.js';
+import {createPaving, createMarkings} from './paving.js';
 import {createBuildings} from './buildings.js';
 import {createBridges} from './bridges.js';
 import {createLandmarks} from './landmarks.js';
@@ -75,6 +75,7 @@ async function start() {
   const pave = createPaving(uniforms, [...asphalt, ...paved, ...slabs], roads.areas.paved || [], dirt);
   const terrain = await createTerrain(scene, uniforms, createLinePainter(trails, streams, roads)), horizon = await createHorizon(scene, terrain, uniforms);
   const flora = createFlora(scene, terrain, uniforms, unpackTrees(forest), {trail, stream}, {loose: loose.data, street: street.data, stream: stream.data});
+  const markings = createMarkings(scene, terrain, uniforms, asphalt);
   const running = createStreams(scene, terrain, uniforms, streams, flora.solid);
   const buildings = await createBuildings(scene, terrain, uniforms, trail);
   const bridges = createBridges(scene, terrain, uniforms, roads.bridges, stream), landmarks = createLandmarks(scene, terrain, uniforms, marks, wires), {solid} = flora;
@@ -386,6 +387,7 @@ async function start() {
     terrain.update(points, s.body.y, 4 * rush);
     missing = flora.update(points, eye, reach, 3.5 * rush, s.travel ? 0 : s.speed);
     buildings.update(points, eye, reach, 2);
+    markings(points, eye, reach, 1);
     running(renderer.domElement.height, camera.fov, eye);
     bridges.update(eye);
     pave(eye);

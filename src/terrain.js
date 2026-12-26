@@ -88,11 +88,6 @@ const fragmentShader = `
         top = loose > .5 ? mix(mix(earth, base * .9 + .01, .35), mix(earth * .9, base, green * .85), a.z * smoothstep(80., 45., d)) : vec3(.29, .28, .255) * (.72 + .3 * fine.b + .2 * close.b);
         // Slabs of 1.5 x 3 m laid in two lanes.
         if (loose <= .5 && a.z > 0. && d < 90.) { vec2 k = abs(fract(vec2(a.x / 1., a.y / 1.5)) - .5); vec2 w = fwidth(vec2(a.x / 1., a.y / 1.5)); top *= 1. - .5 * max(smoothstep(.47 - w.x, .5, k.x), smoothstep(.485 - w.y, .5, k.y)) * smoothstep(90., 40., d); }
-      } else if (hard > .5 && a.z > 0. && d < 260.) {
-        // The middle line of wider roads, broken.
-        float w = fwidth(a.y), half_ = pavingHalf(vRel.xz);
-        float line = smoothstep(.07 + w, .07, abs(a.y)) * min(1., .1 / max(w, .02)) * step(2.7, half_) * step(fract(a.x / 6.), .34);
-        top = mix(top, vec3(.5), line * .8 * smoothstep(260., 160., d));
       }
       float cover = mix(smoothstep(.3, .7, road), road, smoothstep(250., 900., d));
       base = mix(base, top, cover * (1. - snow * mix(.35, .8, max(loose, blue))));
