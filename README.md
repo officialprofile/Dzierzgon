@@ -44,7 +44,7 @@ Miesiąc zmienia pola: rzepak kwitnie w maju, zboża dojrzewają w lipcu, w sier
 | Szopy, garaże i nowe domy, których nie ma w BDOT10k | GUGiK, ewidencja gruntów i budynków (EGiB) | 2026 |
 | Uprawy na polach | ARiMR, deklaracje rolników | 2026 |
 | Gatunki i wiek drzew w lasach państwowych | Bank Danych o Lasach | 2026 |
-| Nazwy, szlaki, zabytki, numery domów | © autorzy OpenStreetMap (ODbL) | 2026 |
+| Nazwy, zabytki, numery domów | © autorzy OpenStreetMap (ODbL) | 2026 |
 | Widok poza obszarem | Copernicus DEM GLO-30, ESA WorldCover (CC BY 4.0) | 2021 |
 | Opisy | Wikipedia (CC BY-SA 4.0) | 2026 |
 | Zdjęcia | Wikimedia Commons, wczytywane stamtąd; autor i licencja są przy każdym zdjęciu | |

@@ -20,7 +20,7 @@ const el = (tag, cls, text) => {
   return node;
 };
 
-export function createPlaces({places, rivers, streets, trails, marks, terrain, camera, controls, gallery, dom}) {
+export function createPlaces({places, rivers, streets, marks, terrain, camera, controls, gallery, dom}) {
   const lift = terrain.meta.lift;      // see rasters.py
   // Large localities and places with an article come first.
   for (const p of places) {
@@ -145,7 +145,6 @@ export function createPlaces({places, rivers, streets, trails, marks, terrain, c
     const x = at ? at.x : p.x, n = at ? at.n : p.y;
     const found = p ? {title: p.n, place: p, home: around(x, n).home} : identify(x, n);
     const item = found.place, grows = !item && NAMES[terrain.kind(x, n)];
-    const trail = trails.filter(t => t.s.some(s => lineDistance(x, n, s) < 60));
     const extra = el('div', 'actions'), go = el('button', '', 'Przenieś');
     go.onclick = () => { go.blur(); controls.goTo(item?.x ?? x, item?.y ?? n, ...item?.k === 'village' ? [150, 520] : item ? [50, 170] : []); };
     extra.append(go);
@@ -155,8 +154,7 @@ export function createPlaces({places, rivers, streets, trails, marks, terrain, c
       ['where', item?.m && `${item.m.toLocaleString('pl')} mieszkańców`],
       ['where', found.home && found.home !== found.title && found.home],
       ['where', grows && grows !== found.title && grows],
-      ['desc', item?.d],
-      ['trail', trail.length && `szlak: ${[...new Set(trail.map(t => t.n || t.c))].slice(0, 3).join(' · ')}`]
+      ['desc', item?.d]
     ], extra, item?.i && photograph(item.i, item.wiki));
   }
 

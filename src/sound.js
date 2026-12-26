@@ -31,6 +31,7 @@ export function createSound() {
   function start() {
     ctx = new AudioContext();
     out = ctx.createGain();
+    out.gain.value = 0;
     // Water lets only the low tones through.
     muffle = ctx.createBiquadFilter();
     muffle.type = 'lowpass';
@@ -210,9 +211,11 @@ export function createSound() {
     get on() { return on; },
     // How loud, from 0 to 1.
     async set(volume) {
-      if (!ctx) start();
+      const first = !ctx;
+      if (first) start();
       on = volume > 0;
-      level(out.gain, volume * volume * 1.6, .1);
+      // The very first sound rises slowly out of the silence.
+      level(out.gain, volume * volume * 1.6, first ? 1.5 : .1);
       await ctx.resume();
     },
     // Some first keys do not count for the browser: try again until it plays. Returns whether it does.
@@ -227,8 +230,8 @@ export function createSound() {
     update(dt, env) {
       if (!on) return;
       level(muffle.frequency, env.under ? 480 : 20000, .08);
-      const t = ctx.currentTime, storm = clamp(env.wind - 1.25), open = env.forest || env.town ? .4 : 1;
-      // Gusts come and go; only in bad weather there are no lulls between them.
+      const t = ctx.currentTime + 24, storm = clamp(env.wind - 1.25), open = env.forest || env.town ? .4 : 1;
+      // Gusts come and go; only in bad weather there are no lulls between them. The first seconds are a lull.
       const gust = clamp(.25 + .5 * Math.sin(t * .23) + .35 * Math.sin(t * .61 + 1) + .15 * Math.sin(t * 1.7 + 2) + (env.wind - 1) * .7);
       const blow = (clamp(env.wind - .5) * .05 + storm * .36) * open * gust, flight = env.above > 3 ? clamp((env.speed - 14) / 60) * .2 : 0;
       level(layers.wind.gain, blow + flight, .9);

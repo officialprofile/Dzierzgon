@@ -4,7 +4,7 @@ import {decode} from './paths.js';
 import {WET} from './ground.js';
 import {look} from './crops.js';
 
-export function createMinimap(box, canvas, terrain, trails, streams, roads, controls) {
+export function createMinimap(box, canvas, terrain, streams, roads, controls) {
   const {w, h, height, kind, more} = terrain.overview, {cell, kinds} = terrain.meta, step = cell * terrain.meta.coarse;
   const relief = document.createElement('canvas');
   relief.width = w;
@@ -23,20 +23,14 @@ export function createMinimap(box, canvas, terrain, trails, streams, roads, cont
     }
     g.putImageData(image, 0, 0);
   };
-  // Trails as curves, so that they stay sharp when the map is magnified.
-  const curves = new Map();
-  for (const t of trails) {
-    const colour = {red: '#c62f27', blue: '#2560c0', green: '#17803c', yellow: '#d8a900', black: '#222'}[t.c] || '#7a5030';
-    if (!curves.has(colour)) curves.set(colour, new Path2D());
-    for (const s of t.s) s.forEach(([x, n], i) => curves.get(colour)[i ? 'lineTo' : 'moveTo'](x / step, h - n / step));
-  }
+  // Lines as curves, so that they stay sharp when the map is magnified.
   const drawn = list => { const path = new Path2D(); for (const {p} of list) p.forEach(([x, n], i) => path[i ? 'lineTo' : 'moveTo'](x / step, h - n / step)); return path; };
   const border = drawn(terrain.meta.border.map(p => ({p: decode(p)}))), water = drawn(streams), minor = drawn([...roads.lines.gravel, ...roads.lines.dirt, ...roads.lines.slabs]), major = drawn([...roads.lines.asphalt, ...roads.lines.paved]);
   canvas.width = 1376;
   canvas.height = Math.round(canvas.width * h / w);
   const c = canvas.getContext('2d'), W = canvas.width, H = canvas.height, MAX = 16, {body} = controls.state;
   // The visible part: magnification and middle (in pixels of the relief).
-  let zoom = 1, cx = w / 2, cy = h / 2, coloured = true, drag = null;
+  let zoom = 1, cx = w / 2, cy = h / 2, drag = null;
   const large = () => box.classList.contains('big'), hold = (v, size) => Math.max(size / zoom / 2, Math.min(size - size / zoom / 2, v));
   const label = () => canvas.setAttribute('aria-label', large() ? 'Mapa. Kliknij miejsce, aby się tam przenieść.' : 'Powiększ mapę');
   const resize = big => { if (big === large()) return; box.classList.toggle('big', big); label(); follow(); draw(); };
@@ -84,8 +78,6 @@ export function createMinimap(box, canvas, terrain, trails, streams, roads, cont
     c.lineWidth = px * (large() ? 1.1 : .7);
     c.stroke(border);
     c.setLineDash([]);
-    c.lineWidth = px * Math.min(1.8, .35 + .18 * zoom);
-    for (const [colour, path] of curves) { c.strokeStyle = coloured ? colour : '#5d4c3b'; c.stroke(path); }
     const s = W / canvas.clientWidth * (large() ? 7.5 : 4.6);
     c.setTransform(1, 0, 0, 1, (body.x / step - x0) * k, (h + body.z / step - y0) * k);
     c.rotate(controls.state.yaw);
@@ -100,5 +92,5 @@ export function createMinimap(box, canvas, terrain, trails, streams, roads, cont
     c.fill();
     c.stroke();
   }
-  return {draw, resize, toggle: () => resize(!large()), paint(on) { coloured = on; draw(); }, season(month, dry) { shape(month, dry); draw(); }};
+  return {draw, resize, toggle: () => resize(!large()), season(month, dry) { shape(month, dry); draw(); }};
 }

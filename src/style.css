@@ -36,8 +36,8 @@ button{cursor:pointer;border:0;background:none}
 .night .label b{color:inherit}
 #month option{color:#1a1816}
 
-#finder,#tools,#info,#mapBox,#forward,#skyPanel,#nameMenu,#modes,#trailMenu,#zenEnd,#gallery{position:fixed}
-#finder,#tools,#info,#skyPanel,#nameMenu,#modes,#trailMenu,#mapBox,#mapClose,#forward,#zenEnd{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--lift)}
+#finder,#tools,#info,#mapBox,#forward,#skyPanel,#nameMenu,#modes,#zenEnd,#gallery{position:fixed}
+#finder,#tools,#info,#skyPanel,#nameMenu,#modes,#mapBox,#mapClose,#forward,#zenEnd{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--lift)}
 #compass{position:fixed;top:14px;left:14px;width:58px;height:58px;border-radius:999px;pointer-events:none;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--lift)}
 #compass path{stroke:var(--muted);stroke-width:2;fill:none}
 #compass .north{fill:#d8453a;stroke:none}
@@ -77,9 +77,9 @@ button svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;st
 #card h2{font-size:19px;font-weight:500;line-height:1.15;letter-spacing:-.03em;margin-right:28px}
 #card figure~h2{margin-right:0}
 #card p{margin-top:7px;color:var(--ink)}
-#card .kind,#card .trail{font-size:11px;color:var(--ink-2)}
+#card .kind,#card .tall{font-size:11px;color:var(--ink-2)}
 #card .kind{margin-top:5px}
-#card .trail,#card .where{margin-top:3px}
+#card .tall,#card .where{margin-top:3px}
 #card .where{font-size:11px;color:var(--link)}
 #card .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:13px}
 #card .actions button{padding:7px 16px;white-space:nowrap;border-radius:999px;background:var(--on);color:var(--paper)}
@@ -94,13 +94,13 @@ button svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;st
 #info ul{list-style:none;display:grid;gap:4px}
 
 #tools{left:50%;transform:translateX(-50%);bottom:14px;display:flex;gap:4px;align-items:center;padding:5px;border-radius:999px;white-space:nowrap}
-#tools button:not(.icon),#modes button,#trailMenu button{padding:8px 15px;border-radius:999px}
-#tools button:hover,#modes button:hover,#trailMenu button:hover,#month:hover,#sound:hover,#water:hover,#now:hover{background-color:var(--paper-2)}
+#tools button:not(.icon),#modes button{padding:8px 15px;border-radius:999px}
+#tools button:hover,#modes button:hover,#month:hover,#sound:hover,#water:hover,#now:hover{background-color:var(--paper-2)}
 #about[aria-expanded=true],.opens[aria-expanded=true]{background:var(--on)!important;color:var(--paper)}
 .opens::after{content:'';display:inline-block;width:5px;height:5px;margin:0 1px 3px 8px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(-45deg) translate(-1px,1px)}
 #tools .pair{display:flex;border-radius:999px;background:var(--paper-2)}
-#modes,#trailMenu{z-index:3;left:50%;transform:translateX(-50%);bottom:70px;display:flex;gap:2px;padding:5px;border-radius:999px;white-space:nowrap}
-#modes button[aria-pressed=true],#trailMenu button[aria-checked=true]{background:var(--chosen);color:#fff}
+#modes{z-index:3;left:50%;transform:translateX(-50%);bottom:70px;display:flex;gap:2px;padding:5px;border-radius:999px;white-space:nowrap}
+#modes button[aria-pressed=true]{background:var(--chosen);color:#fff}
 /* The hiker's camp stands beside the hiker's name. */
 #camp{display:flex;animation:dusk 1.6s}
 #camp [aria-pressed=true]{background:#d9772fd9!important;color:#fff}
@@ -150,7 +150,8 @@ button svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;st
 #mapBox{right:14px;bottom:14px;padding:4px;border-radius:18px}
 #map{display:block;width:176px;border-radius:14px;touch-action:none;cursor:zoom-in;transition:width .25s}
 #mapBox.big{z-index:4;bottom:72px}
-#mapBox.big #map{width:min(688px,calc(100vw - 36px));cursor:crosshair}
+/* The map is 26 squares wide and 34 high. */
+#mapBox.big #map{width:min(688px,calc(100vw - 36px),calc((100dvh - 98px)*26/34));cursor:crosshair}
 #mapClose{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:999px}
 #mapBox:not(.big) #mapClose{display:none}
 #forward{right:18px;bottom:174px;width:62px;height:62px;border-radius:999px;touch-action:none;user-select:none}
@@ -179,7 +180,7 @@ body:not(.zen) #zenEnd{display:none}
 .zen #forward{opacity:.35}
 @media (max-width:1220px){#finder{max-height:calc(100vh - 340px)}}
 @media (max-height:780px){#finder{max-height:calc(100vh - 100px)}body:has(#card:not([hidden])) #mapBox:not(.big){display:none}}
-@media (max-width:1220px){#tools{left:auto;right:14px;transform:none;max-width:calc(100vw - 198px)}#nameMenu,#modes,#trailMenu{left:auto;right:14px;transform:none}#mapBox{bottom:76px}#mapBox.big{bottom:76px}}
+@media (max-width:1220px){#tools{left:auto;right:14px;transform:none;max-width:calc(100vw - 198px)}#nameMenu,#modes{left:auto;right:14px;transform:none}#mapBox{bottom:76px}#mapBox.big{bottom:76px}}
 @media (max-width:900px){#here{top:72px;max-width:calc(100vw - 32px)}}
 @media (max-width:640px){
   #tools{left:8px;right:8px;max-width:none;bottom:14px;justify-content:center;flex-wrap:wrap;border-radius:24px}
@@ -189,14 +190,14 @@ body:not(.zen) #zenEnd{display:none}
   #tools #dive[aria-pressed=true]{width:auto;padding:0 9px}
   #pet span{position:absolute;clip-path:inset(50%)}
   #tools .opens::after{display:none}
-  #modes,#trailMenu{left:8px;right:8px;bottom:72px;justify-content:center}
+  #modes{left:8px;right:8px;bottom:72px;justify-content:center}
   #nameMenu{left:8px;right:8px;width:auto;bottom:72px}
   #skyPanel{bottom:auto;top:78px;left:auto;right:8px;transform:scale(.9);transform-origin:top right}
   #mapBox,#mapBox.big{bottom:auto;top:14px;left:8px;right:auto}
   #map{width:108px}
   #compass{top:92px;left:8px}
   #here{top:312px;font-size:18px}
-  #mapBox.big #map{width:calc(100vw - 24px)}
+  #mapBox.big #map{width:min(calc(100vw - 24px),calc((100dvh - 110px)*26/34))}
   #finder{z-index:3;left:132px;right:8px;width:auto;max-height:calc(100vh - 100px)}
   body:has(#card:not([hidden])) #skyPanel{display:none}
   #gallery .photo{max-width:calc(100vw - 24px)}

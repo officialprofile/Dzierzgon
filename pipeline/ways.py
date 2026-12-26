@@ -1,4 +1,4 @@
-"""Roads, paths and bridges from BDOT10k, marked trails from OpenStreetMap."""
+"""Roads, paths and bridges from BDOT10k."""
 import math
 from config import CELL, W, H
 import geo
@@ -102,15 +102,3 @@ def bridges(ground):
             ends = [max(ground(x + s * ux * d, y + s * uy * d) for d in (0, 1, 2, 4)) for x, y, s in ((ax, ay, -1), (bx, by, 1))]
             out.append([WOOD if a['RODZAJ'] == 'kładka' else ROAD, round(wide * 10)] + [round(e * 10) for e in ends] + coded(pts))
     return out
-
-
-def trails():
-    out = []
-    for r in geo.osm('trails'):
-        t = r['tags']
-        colour = t.get('osmc:symbol', '').split(':')[0] or t.get('colour', '')
-        segs = [coded(simplify(pts, .7)) for m in r['members'] if m['type'] == 'way' and m.get('geometry') for pts in [geo.line(m['geometry'])] if inside(pts)]
-        if segs:
-            out.append({'n': t.get('name', ''), 'c': colour, 'b': t['route'] == 'bicycle', 's': segs})
-    # Painted in this order: walkers' trails lie over the others.
-    return sorted(out, key=lambda t: not t['b'])

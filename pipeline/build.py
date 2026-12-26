@@ -124,7 +124,6 @@ def main():
     roads = ways.roads(flat, squares)
     roads['bridges'] = ways.bridges(sampler(bare, CELL, 0))
     dump('roads.json', roads)
-    dump('trails.json', ways.trails())
     dump('places.json', places.places(lambda x, y: at(x, y) - LIFT))
     dump('rivers.json', places.rivers())
     dump('streets.json', places.streets(ways.coded, ways.simplify))

@@ -1,4 +1,4 @@
-// Trails, streams and squares: decoding, and quick answers to "how far is the nearest one?".
+// Paths, streams and squares: decoding, and quick answers to "how far is the nearest one?".
 import {segmentDistance} from './geo.js';
 
 // Decimetre steps (see coded() in pipeline/build.py) to points in metres.

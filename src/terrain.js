@@ -24,8 +24,8 @@ const vertexShader = `
 
 const fragmentShader = `
   ${LIGHT} ${AIR} ${SOIL} ${WATER.replace('reliefMap, slopes;', 'reliefMap;')} ${PAVING}
-  uniform sampler2D relief, ground, tillage, trails, ways;
-  uniform vec4 frame, lines; uniform vec3 film; uniform float trailsOn, trailsNear;
+  uniform sampler2D relief, ground, tillage, ways;
+  uniform vec4 frame, lines; uniform vec3 film;
   varying vec3 vWorld; varying vec2 vUv;
   void main(){
     vec2 uv = vUv * frame.xy + frame.zw, lineUv = vUv * lines.xy + lines.zw;
@@ -114,13 +114,6 @@ const fragmentShader = `
     // Shadows of trees and houses; in the distance the woods are lit from above.
     if (sunDir.y > 0. && d < 3500.) lit *= mix(overhung(p), 1., max(smoothstep(2200., 3500., d), under * smoothstep(500., 1500., d)));
     vec3 color = base * (sunColor * max(dot(nn, sunDir), 0.) * lit + ambient() * (.4 + .6 * nn.y) * (1. - .4 * under * smoothstep(1500., 500., d)));
-    // The painted line of a trail; close up only a trace of it is left.
-    vec4 trail = texture2D(trails, lineUv);
-    float drawn = smoothstep(60., 450., d), worn = smoothstep(.4, .66, texture2D(grain, p.xz / 3.1).a * .6 + texture2D(grain, p.xz / 9.).a * .4);
-    // trailsNear: 0 the colour fades from afar, 1 only a few steps away, 2 never.
-    float shown = max(drawn, (trailsNear > 1.5 ? 1. : trailsNear * smoothstep(5., 25., d)) * (.15 + .7 * worn)) * trailsOn;
-    color = mix(color, trail.rgb * mix(.45, 1., drawn) * (sunColor * .7 * mix(max(dot(n, sunDir), 0.) * lit, 1., shown) + skyColor * .8 + .04 * (1. - .8 * night)), mix(smoothstep(.84, 1., trail.a), trail.a, drawn) * shown);
-
     if (wet > 0. && d > 450. && inLake.x <= 0.) {
       vec4 w = lake(p, 4.);
       color = mix(color, w.rgb + color * (1. - w.a), wet * smoothstep(450., 800., d) * full);
@@ -264,7 +257,7 @@ export async function createTerrain(scene, uniforms, painter, base = 'data/') {
       const material = new T.ShaderMaterial({vertexShader, fragmentShader, uniforms: {...uniforms,
         origin: {value: new T.Vector2(c.x, c.n)}, size: {value: size},
         relief: {value: whole.relief}, ground: {value: whole.ground}, tillage: {value: whole.tillage}, frame: {value: c.frame},
-        trails: {value: whole.trails}, ways: {value: whole.ways}, lines: {value: c.lines}}});
+        ways: {value: whole.ways}, lines: {value: c.lines}}});
       c.mesh = new T.Mesh(new T.BufferGeometry(), material);
       c.mesh.visible = false;
       c.mesh.matrixAutoUpdate = false;
@@ -308,10 +301,8 @@ export async function createTerrain(scene, uniforms, painter, base = 'data/') {
   }
   function paint(c, pixels) {
     const u = c.mesh.material.uniforms;
-    c.painted?.trails.dispose();
     c.painted?.ways.dispose();
     c.painted = pixels ? painter(c.x, c.n, size, size, pixels) : null;
-    u.trails.value = (c.painted || whole).trails;
     u.ways.value = (c.painted || whole).ways;
     u.lines.value = pixels ? full : c.lines;
     c.pixels = pixels;

@@ -2,7 +2,7 @@ import * as T from 'three';
 import '@fontsource-variable/inter';
 import './style.css';
 import {createTerrain} from './terrain.js';
-import {createLinePainter, createMarkers} from './lines.js';
+import {createLinePainter} from './lines.js';
 import {createSky, FOG} from './sky.js';
 import {createFlora} from './flora.js';
 import {FLOWERS} from './flowers.js';
@@ -62,21 +62,20 @@ async function start() {
   scene.fog = new T.FogExp2(0xffffff, .0001);
   const precipitation = createPrecipitation(scene);
 
-  const [[places, trails, streams, roads, marks, wires, rivers, streets, plants], forest] = await Promise.all([Promise.all(['places', 'trails', 'streams', 'roads', 'marks', 'wires', 'rivers', 'streets', 'plants'].map(json)), bytes('data/trees.gz')]);
-  for (const t of trails) t.s = t.s.map(decode);
+  const [[places, streams, roads, marks, wires, rivers, streets, plants], forest] = await Promise.all([Promise.all(['places', 'streams', 'roads', 'marks', 'wires', 'rivers', 'streets', 'plants'].map(json)), bytes('data/trees.gz')]);
   for (const w of streams) { w.p = decode(w.p); w.w = w.w.map(v => v / 10); }
   for (const list of Object.values(roads.lines)) list.forEach((r, i) => { list[i] = {p: decode(r.slice(1)), w: [r[0] / 10, r[0] / 10]}; });
   for (const list of Object.values(roads.areas)) list.forEach((a, i) => { list[i] = a.map(decode); });
   const ways = streets.flatMap(({n, s}) => s.map(p => ({n, p: decode(p)})));
   const {gravel, dirt, slabs, paved, asphalt} = roads.lines, street = distanceIndex([...paved, ...asphalt], 20000);
-  const loose = distanceIndex([...trails.flatMap(t => t.s.map(p => ({p, w: [1.4, 1.4]}))), ...gravel, ...dirt, ...slabs], 20000), trail = (x, n) => Math.min(loose(x, n), street(x, n));
+  const loose = distanceIndex([...gravel, ...dirt, ...slabs], 20000), trail = (x, n) => Math.min(loose(x, n), street(x, n));
   // Nothing grows on roads and squares.
   const {gravel: yards, ...hard} = roads.areas, firm = areaIndex(Object.values(hard).flat(), 20000, 24000), rough = areaIndex(yards, 20000, 24000);
   const bare = (x, n) => Math.min(trail(x, n), firm(x, n), rough(x, n));
   const stream = distanceIndex(streams, 20000), wide = streams.filter(s => s.w[1] >= 2.5);
   const uniforms = Object.assign(sky.uniforms, shadingUniforms());
   const pave = createPaving(uniforms, [...asphalt, ...paved, ...slabs], roads.areas.paved || [], dirt);
-  const terrain = await createTerrain(scene, uniforms, createLinePainter(trails, streams, roads)), horizon = await createHorizon(scene, terrain, uniforms);
+  const terrain = await createTerrain(scene, uniforms, createLinePainter(streams, roads)), horizon = await createHorizon(scene, terrain, uniforms);
   const flora = createFlora(scene, terrain, uniforms, unpackTrees(forest), {trail: bare, stream}, {loose: loose.data, street: street.data, squares: [firm.data, rough.data], stream: stream.data});
   const markings = createMarkings(scene, terrain, uniforms, asphalt);
   const running = createStreams(scene, terrain, uniforms, streams, flora.solid);
@@ -85,7 +84,6 @@ async function start() {
   terrain.deck = bridges.deck;
   // Feet stand on bridges too, unless they are at height y well below.
   flora.solid = (x, n, y = Infinity) => { const deck = bridges.deck(x, n); return deck > y + .9 ? solid(x, n) : Math.max(solid(x, n), deck); };
-  const markers = createMarkers(scene, terrain, trails, street);
   const sound = createSound();
   // What is under the feet, for the sound of a step.
   const underfoot = (x, n) => {
@@ -106,9 +104,9 @@ async function start() {
   const camp = createCamp(scene, terrain, flora, buildings, uniforms, controls.bodies.hiker, (x, n) => Math.min(stream(x, n), bare(x, n))), {push} = flora;
   // Poles and towers, the fire and the tent stand in the way too.
   flora.push = (p, gap, trunks) => camp.push(landmarks.push(push(p, gap, trunks), gap), gap);
-  const ui = createPlaces({places, rivers, streets: ways, trails, marks, terrain, camera, controls, gallery: createGallery($('gallery')),
+  const ui = createPlaces({places, rivers, streets: ways, marks, terrain, camera, controls, gallery: createGallery($('gallery')),
     dom: {labels: $('labels'), search: $('search'), results: $('results'), card: $('card'), panels: ['tools', 'skyPanel', 'mapBox', 'finder'].map($)}});
-  const map = createMinimap($('mapBox'), $('map'), terrain, trails, streams, roads, controls);
+  const map = createMinimap($('mapBox'), $('map'), terrain, streams, roads, controls);
   const animals = createWildlife(scene, terrain, flora, buildings, bridges, uniforms, camera, controls.state, {onAppear: (...a) => sound.voice(...a)});
   const petting = createPetting(animals, controls.state);
   controls.state.crowd = animals.push;
@@ -202,7 +200,6 @@ async function start() {
     for (const kind of ['fire', 'tent']) { const p = camp.places[kind]; if (p && terrain.water(p.x, p.n) > terrain.height(p.x, p.n) + .2) camp.places[kind] = null; }
   };
 
-  let lines = true;
   // Sound is on, but browsers let it begin only after the first click or key.
   let begun = false;
   const begin = () => {
@@ -221,18 +218,6 @@ async function start() {
   $('sound').onclick = () => hear(Number($('volume').value) ? 0 : loud);
   $('volume').oninput = () => hear(Number($('volume').value));
   $('volume').onpointerup = () => $('volume').blur();              // the keys go back to walking
-  // The colours of the trails: hidden, fading from afar, fading only close by, or steady.
-  const FADE = ['fade-far', 'fade-near', 'fade-none'];
-  const colour = (on, fade = uniforms.trailsNear.value) => {
-    lines = on;
-    uniforms.trailsOn.value = on ? 1 : 0;
-    uniforms.trailsNear.value = fade;
-    map.paint(on);
-    $('trailEye').setAttribute('aria-pressed', String(on));
-    FADE.forEach((id, i) => $(id).setAttribute('aria-checked', String(i === fade)));
-  };
-  $('trailEye').onclick = () => colour(!lines);
-  FADE.forEach((id, i) => { $(id).onclick = () => colour(true, i); });
 
   // Zen: only the view. A way out shows up when the pointer moves.
   let calmDown;
@@ -276,7 +261,7 @@ async function start() {
   };
 
   // Menus above the bar: one at a time.
-  const menus = {who: 'modes', names: 'nameMenu', trails: 'trailMenu', about: 'info'};
+  const menus = {who: 'modes', names: 'nameMenu', about: 'info'};
   const open = id => {
     if (id) map.resize(false);
     for (const [button, menu] of Object.entries(menus)) {
@@ -322,7 +307,7 @@ async function start() {
   hold.onpointerup = hold.onpointercancel = () => controls.keys.delete('touch-forward');
 
   // Cards of flowers and trees, with a photograph.
-  const plant = (s, extra) => ui.card(s.n, [['kind', s.latin], ['trail', extra], ['desc', s.d]], null, plants[s.latin] && ui.photograph(plants[s.latin], s.latin));
+  const plant = (s, extra) => ui.card(s.n, [['kind', s.latin], ['tall', extra], ['desc', s.d]], null, plants[s.latin] && ui.photograph(plants[s.latin], s.latin));
   const eyeAt = () => ({x: camera.position.x, n: -camera.position.z});
   canvas.addEventListener('pick', e => {
     const {x, y} = e.detail, ray = new T.Raycaster();
@@ -395,7 +380,6 @@ async function start() {
     bridges.update(eye);
     pave(eye);
     landmarks.update(dt, renderer.domElement.height, camera.fov, eye, weather.now.wind);
-    markers(camera, lines);
     const x = s.body.x, n = -s.body.z, ground = terrain.top(x, n);
     // The animals stand in the shade of trees too.
     const shade = terrain.light(x, n, s.body.y) * (s.body.y - ground < 12 && terrain.canopy(x, n) > 5 ? .45 : 1);
@@ -405,7 +389,7 @@ async function start() {
     // Fog and far plane are handled by the shader; lambert objects use lights.
     animals.update(dt, s.yaw, above, month, s.mode === 'hiker' && !s.travel, weather.now.thunder > .5);
     petting.update(dt);
-    sound.update(dt, {...env, stream: ebb < .3 ? env.stream : 999, fire: camp.near(x, n), swim: s.swimming, under: s.under > 0, above, speed: s.speed, sun: light.up, month, winter, wind: weather.now.wind, rain: winter ? 0 : weather.now.rain});
+    sound.update(dt, {...env, stream: ebb < .3 ? env.stream : 999, fire: camp.near(x, n), swim: s.swimming, under: s.under > 0, above, speed: s.travel ? 0 : s.speed, sun: light.up, month, winter, wind: weather.now.wind, rain: winter ? 0 : weather.now.rain});
     precipitation(now / 1000, s.under ? {...weather.now, rain: 0, snow: 0} : weather.now, winter);
     drifting(dt, s.under ? 0 : weather.now.puffs, weather.now.wind, eye);
     storm(dt, weather.now.thunder, eye, s.yaw, size, s.under > 0);
@@ -427,7 +411,7 @@ async function start() {
   });
   $('loading').hidden = true;
   if (import.meta.env.DEV || location.search.includes('debug')) {
-    window.dzierzgon = {T, roads, bridges, trail, stream, trails, streams, uniforms, buildings, weather, dial, scene, flora, camera, controls, terrain, animals, ui, places, camp, petting, renderer, sound, landmarks, marks};
+    window.dzierzgon = {T, roads, bridges, trail, stream, streams, uniforms, buildings, weather, dial, scene, flora, camera, controls, terrain, animals, ui, places, camp, petting, renderer, sound, landmarks, marks};
   }
 }
 

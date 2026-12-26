@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch names, marked trails, points of interest and house numbers from OpenStreetMap (Overpass, ODbL)."""
+"""Fetch names, points of interest and house numbers from OpenStreetMap (Overpass, ODbL)."""
 import os, subprocess, time
 from config import RAW
 
@@ -11,7 +11,6 @@ QUERIES = {
         nwr["man_made"]{BOX}; nwr["landuse"~"^(cemetery|quarry|military)$"]{BOX}; nwr["power"~"^(generator|plant|substation|tower)$"]{BOX};
         nwr["railway"]{BOX}; nwr["boundary"="protected_area"]{BOX}; nwr["leisure"="nature_reserve"]{BOX};
       ); out tags center;''',
-    'trails': f'relation["route"~"^(hiking|foot|bicycle)$"]{BOX}; out geom;',
     'streets': f'way["highway"]["name"]{BOX}; out tags geom;',
     'buildings': f'(way["building"]["building"!="yes"]{BOX}; way["building"]["building:levels"]{BOX}; way["building"]["roof:shape"]{BOX};); out tags center;',
     'power': f'(way["power"~"^(line|minor_line)$"]{BOX};); out geom;',
