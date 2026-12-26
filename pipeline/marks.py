@@ -2,6 +2,7 @@
 crosses and shrines, monuments, wells, bus stops, piers, tanks and hives."""
 import math
 import numpy as np
+from osgeo import ogr
 from scipy.spatial import cKDTree
 from config import W, H, CELL
 import geo
@@ -9,6 +10,20 @@ import geo
 TOWERS = {'turbina wiatrowa': ('turbine', 118), 'słup energetyczny': ('pylon', 28), 'komin': ('chimney', 22), 'maszt lub wieża telekomunikacyjna': ('mast', 45), 'wieża ciśnień': ('watertower', 24), 'maszt': ('mast', 18)}
 THINGS = {'figura, kapliczka lub krzyż': ('cross', 3.2), 'pomnik': ('stone', 2.2), 'fontanna': ('fountain', 1.2)}
 WIRE = {'linia elektroenergetyczna wysokiego napięcia': 110, 'linia elektroenergetyczna najwyższego napięcia': 220, 'linia elektroenergetyczna średniego napięcia': 15, 'linia elektroenergetyczna niskiego napięcia': 1}
+
+# Two piers with a roof that no map has as they are: the one on Lake Kuksy was built anew after the scan, the one at Zapiecki is missing.
+# Read off the photo of 2025: decks in metres from the grid origin, their height above the water, is the wood new, the roof (middle, side, turn).
+PIERS = [
+    ([[(7931.4, 7234.1), (7923.6, 7220.6), (7934.7, 7214.3), (7936.2, 7217.0), (7935.6, 7219.7), (7934.5, 7232.3)],
+      [(7922.0, 7236.3), (7921.1, 7224.2), (7927.0, 7223.8), (7928.0, 7226.8), (7923.6, 7227.0), (7924.3, 7236.2)],
+      [(7914.7, 7217.8), (7897.0, 7196.2), (7901.7, 7191.8), (7919.7, 7213.5)],
+      [(7891.2, 7203.5), (7876.2, 7178.8), (7881.4, 7176.9), (7896.7, 7195.8), (7895.3, 7197.2), (7896.8, 7199.0)],
+      [(7916.6, 7216.4), (7918.8, 7214.2), (7931.5, 7216.3), (7929.0, 7218.2)],
+      [(7896.6, 7199.0), (7895.2, 7197.1), (7897.2, 7195.6), (7898.9, 7197.6)],
+      [(7874.5, 7188.4), (7873.7, 7186.4), (7879.4, 7182.9), (7880.6, 7185.0)],
+      [(7877.0, 7179.4), (7876.2, 7178.8), (7887.2, 7168.3), (7882.9, 7163.8), (7886.1, 7163.4), (7890.3, 7168.3), (7881.4, 7176.9)],
+      [(7882.0, 7165.3), (7872.4, 7155.2), (7892.2, 7135.0), (7896.0, 7136.6), (7903.7, 7143.8), (7905.7, 7145.0), (7886.5, 7163.8)]], .8, True, (7928.6, 7221.9, 6.2, .55)),
+    ([[(11169.0, 5558.2), (11178.6, 5545.3), (11179.8, 5546.1), (11170.2, 5559.1)]], .5, False, (11173.1, 5553.7, 4.6, .64))]
 
 
 def number(v, default):
@@ -114,8 +129,46 @@ def marks(ground, surface, roads):
     for q, t in crosses:
         if t.get('man_made') == 'beehive':
             add('hive', *q, 1.1, heading(tree, turns, q))
+    return out + piers(inside, dm)
+
+
+def strip(pts, half):
+    """The outline of a line that is 2 half wide."""
+    ways = [((bx - ax) / l, (by - ay) / l) for (ax, ay), (bx, by) in zip(pts, pts[1:]) for l in [math.hypot(bx - ax, by - ay) or 1]]
+    left, right = [], []
+    for (x, y), (ux, uy), (vx, vy) in zip(pts, ways[:1] + ways, ways + ways[-1:]):
+        k = half / max(.3, 1 + ux * vx + uy * vy)        # sharp bends are cut off
+        dx, dy = -(uy + vy) * k, (ux + vx) * k
+        left.append((x + dx, y + dy))
+        right.append((x - dx, y - dy))
+    return right + left[::-1]
+
+
+def piers(inside, dm):
+    """[{k: 'pier', l: closed outline against the clock, h: height above the water, new: pale wood, r: roof as middle, side, turn in mrad}]"""
+    out, known = [], []
+
+    def add(ring, high=.5, new=False, roof=None):
+        """A deck without what another one covers already."""
+        g = ogr.CreateGeometryFromWkt('POLYGON((' + ','.join(f'{x} {y}' for x, y in ring + ring[:1]) + '))').Buffer(0)
+        for k in known:
+            g = g.Difference(k)
+        for p in geo.polygons(g):
+            pts = geo.points(p)
+            if p.Area() > .5 and all(inside(*q) for q in pts):
+                if sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(pts, pts[1:])) < 0:
+                    pts.reverse()
+                out.append({'k': 'pier', 'l': [dm(*q) for q in pts], 'h': round(high * 10), **({'new': 1} if new else {}), **({'r': dm(*roof[:3]) + [round(roof[3] * 1000)]} if roof else {})})
+                known.append(p.Clone())
+
+    for decks, high, new, roof in PIERS:
+        for ring in decks:
+            add(ring, high, new, roof if ring is decks[0] else None)
+    for e in geo.osm('piers'):
+        add(geo.line(e['geometry'])[:-1])
+    drawn = known[:]
     for g, a in geo.bdot('OIOR_L'):
         for pts in geo.lines(g):
-            if all(inside(*p) for p in pts):
-                out.append({'k': 'pier', 'l': [dm(*p) for p in pts]})
+            if not any(g.Intersects(k) for k in drawn):
+                add(strip(pts, .8))
     return out

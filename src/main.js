@@ -69,8 +69,8 @@ async function start() {
   const ways = streets.flatMap(({n, s}) => s.map(p => ({n, p: decode(p)})));
   const {gravel, dirt, slabs, paved, asphalt} = roads.lines, street = distanceIndex([...paved, ...asphalt], 20000);
   const loose = distanceIndex([...gravel, ...dirt, ...slabs], 20000), trail = (x, n) => Math.min(loose(x, n), street(x, n));
-  // Nothing grows on roads and squares.
-  const {gravel: yards, ...hard} = roads.areas, firm = areaIndex(Object.values(hard).flat(), 20000, 24000), rough = areaIndex(yards, 20000, 24000);
+  // Nothing grows on roads, squares and piers.
+  const {gravel: yards, ...hard} = roads.areas, piers = marks.filter(m => m.k === 'pier').map(m => [m.l.map(q => q.map(v => v / 10))]), firm = areaIndex([...Object.values(hard).flat(), ...piers], 20000, 24000), rough = areaIndex(yards, 20000, 24000);
   const bare = (x, n) => Math.min(trail(x, n), firm(x, n), rough(x, n));
   const stream = distanceIndex(streams, 20000), wide = streams.filter(s => s.w[1] >= 2.5);
   const uniforms = Object.assign(sky.uniforms, shadingUniforms());
@@ -81,9 +81,9 @@ async function start() {
   const running = createStreams(scene, terrain, uniforms, streams, flora.solid);
   const buildings = await createBuildings(scene, terrain, uniforms, trail);
   const bridges = createBridges(scene, terrain, uniforms, roads.bridges, stream), landmarks = createLandmarks(scene, terrain, uniforms, marks, wires), {solid} = flora;
-  terrain.deck = bridges.deck;
-  // Feet stand on bridges too, unless they are at height y well below.
-  flora.solid = (x, n, y = Infinity) => { const deck = bridges.deck(x, n); return deck > y + .9 ? solid(x, n) : Math.max(solid(x, n), deck); };
+  terrain.deck = (x, n) => Math.max(bridges.deck(x, n), landmarks.deck(x, n));
+  // Feet stand on bridges and piers too, unless they are at height y well below.
+  flora.solid = (x, n, y = Infinity) => { const deck = terrain.deck(x, n); return deck > y + .9 ? solid(x, n) : Math.max(solid(x, n), deck); };
   const sound = createSound();
   // What is under the feet, for the sound of a step.
   const underfoot = (x, n) => {

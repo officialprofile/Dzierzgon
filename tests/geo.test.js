@@ -4,7 +4,7 @@ import {readFileSync, existsSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {unpackHeight, bilinear, lineDistance, sunDirection, hitTerrain} from '../src/geo.js';
 import {areaIndex, decode, distanceIndex, FAR} from '../src/paths.js';
-import {createGround, flood} from '../src/ground.js';
+import {createGround, flood, WET} from '../src/ground.js';
 import {WEATHER, createWeather, preset, localTime} from '../src/weather.js';
 import {MONTHS} from '../src/season.js';
 import {FLOWERS} from '../src/flowers.js';
@@ -241,6 +241,18 @@ test('no building stands in the street', built, () => {
   }
   // A path may lead to a door.
   assert.ok(wrong.length <= 3, JSON.stringify(wrong));
+});
+
+test('in the lakes stand piers, not sheds', built, () => {
+  const a = new Int32Array(unpacked('buildings.gz')), count = a.length / 9, meta = read('meta.json'), {cell, chunk} = meta, side = chunk + 3, kinds = new Map(), wrong = [];
+  for (let k = 0; k < count; k++) {
+    const i = Math.round(a[k] / 10 / cell), j = Math.round(a[count + k] / 10 / cell), name = `tiles/${Math.floor(i / chunk)}_${Math.floor(j / chunk)}.c.gz`;
+    if (!kinds.has(name)) kinds.set(name, new Uint8Array(unpacked(name)));
+    if (kinds.get(name)[(j % chunk + 1) * side + i % chunk + 1] >= WET) wrong.push([a[k] / 10, a[count + k] / 10]);
+  }
+  assert.deepEqual(wrong, []);
+  const piers = read('marks.json').filter(m => m.k === 'pier');
+  assert.ok(piers.length > 35 && piers.every(({l}) => l.length > 3 && String(l[0]) === String(l.at(-1))));
 });
 
 test('roads, sights and photographs', built, () => {

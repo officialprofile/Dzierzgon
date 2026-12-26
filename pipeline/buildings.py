@@ -411,20 +411,24 @@ def forgotten(parts):
 
 
 def off_roads(found):
-    """Without what stands on a road: small bridges, lorries."""
+    """Without what stands on a road or in the water: small bridges, lorries, piers (see marks.py)."""
     grid, out = {}, []
+
+    def file(g, most):
+        x0, x1, y0, y1 = g.GetEnvelope()
+        for i in range(int(x0 // 50), int(x1 // 50) + 1):
+            for j in range(int(y0 // 50), int(y1 // 50) + 1):
+                grid.setdefault((i, j), []).append((g, most))
+    for g, _ in geo.bdot('PTWP_A'):
+        file(g, .5)
     for kind, wide, _, pts in ways.lines():
         for k in range(len(pts) - 1):
-            g = ogr.CreateGeometryFromWkt('LINESTRING(' + ','.join(f'{x} {y}' for x, y in pts[k:k + 2]) + ')').Buffer(wide / 2)
-            x0, x1, y0, y1 = g.GetEnvelope()
-            for i in range(int(x0 // 50), int(x1 // 50) + 1):
-                for j in range(int(y0 // 50), int(y1 // 50) + 1):
-                    grid.setdefault((i, j), []).append(g)
+            file(ogr.CreateGeometryFromWkt('LINESTRING(' + ','.join(f'{x} {y}' for x, y in pts[k:k + 2]) + ')').Buffer(wide / 2), .04)
     for p in found:
         g = ogr.CreateGeometryFromWkt('POLYGON((' + ','.join(f'{x} {y}' for x, y in p + p[:1]) + '))')
         x0, x1, y0, y1 = g.GetEnvelope()
         near = [q for i in range(int(x0 // 50), int(x1 // 50) + 1) for j in range(int(y0 // 50), int(y1 // 50) + 1) for q in grid.get((i, j), ())]
-        if all(g.Intersection(q).Area() < .04 * area(p) for q in near):
+        if all(g.Intersection(q).Area() < most * area(p) for q, most in near):
             out.append(p)
     return out
 

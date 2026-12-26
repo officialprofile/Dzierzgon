@@ -6,9 +6,9 @@ import {LIGHT, AIR, PROJECT} from './shading.js';
 
 const {sin, cos, PI, hypot, max, min, round, floor, tan} = Math, TAU = PI * 2;
 const IRON = [.1, .1, .105], STEEL = [.24, .25, .26], WHITE = [.55, .55, .53], RED = [.45, .04, .03], WOOD = [.17, .11, .065];
-const STONE = [.2, .195, .185], GRANITE = [.27, .265, .255], BRONZE = [.07, .075, .06], ROOF = [.12, .07, .045], PLASTER = [.52, .5, .45], CONCRETE = [.3, .295, .285], BRICK = [.24, .08, .045], WATER = [.05, .08, .09];
+const STONE = [.2, .195, .185], GRANITE = [.27, .265, .255], BRONZE = [.07, .075, .06], ROOF = [.12, .07, .045], PLASTER = [.52, .5, .45], PINE = [.46, .35, .24], SLATE = [.1, .095, .105], CONCRETE = [.3, .295, .285], BRICK = [.24, .08, .045], WATER = [.05, .08, .09];
 const SQUARE = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-const SMALL = 1800, FAR = 26000, KEY = 32;
+const SMALL = 1800, FAR = 26000, KEY = 32, PLANK = .3;
 
 // ---- parts; at(x, y, z) puts a point of the object into the scene ----
 // A box girder: place(u, v, t) gives its corners (u, v = -1 or 1) along the way t from 0 to 1.
@@ -183,7 +183,7 @@ function lamps(spots, uniforms, pixel) {
 
 // list: see marks() in pipeline/marks.py; wires: [[kV, x, north, x, north, ...]], a point for every pole, in decimetres.
 export function createLandmarks(scene, terrain, uniforms, list, wires) {
-  const pixel = {value: .001}, groups = new Map(), posts = new Map(), {size} = terrain, NARROW = {mast: .6, shrine: .5, stone: .9, chimney: 1, cross: .3, watertower: 2.6, turbine: 4.2, pylon: .25, silo: 1.9, fountain: 2.6};
+  const pixel = {value: .001}, groups = new Map(), posts = new Map(), piers = [], {size} = terrain, NARROW = {mast: .6, shrine: .5, stone: .9, chimney: 1, cross: .3, watertower: 2.6, turbine: 4.2, pylon: .25, silo: 1.9, fountain: 2.6};
   const post = (x, n, r) => { const key = `${floor(x / KEY)}_${floor(n / KEY)}`; if (!posts.has(key)) posts.set(key, []); posts.get(key).push([x, n, r]); };
   const TALL = {1: 9, 15: 11.5, 110: 27, 220: 38}, spans = new Map();
   // Every pole faces along its wires; the wires of a chunk are one mesh.
@@ -201,10 +201,12 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
   const turning = [], lights = [];
   for (const m of list) {
     const l = m.l?.map(q => q.map(v => v / 10)), p = (m.p || m.l[0]).map(v => v === null ? null : v / 10), i = floor(p[0] / size), j = floor(p[1] / size), alone = Boolean(PLAIN[m.k]) || m.k === 'chimney' && p[3] > 15;
-    if (p[2] === null) p[2] = terrain.height(p[0], p[1]);
+    p[2] ??= terrain.height(p[0], p[1]);
     const key = alone ? groups.size : `${i}_${j}`;
     if (!groups.has(key)) groups.set(key, {i, j, alone, list: [], origin: [p[0], p[2], -p[1]], parts: null});
-    groups.get(key).list.push({k: m.k, p, l, turn: (m.t || 0) / 1000});
+    const item = {k: m.k, p, l, turn: (m.t || 0) / 1000};
+    groups.get(key).list.push(item);
+    if (m.k === 'pier') piers.push(Object.assign(item, {high: m.h / 10, wood: m.new ? PINE : WOOD, roof: m.r, y: -Infinity, box: [0, 1].flatMap(c => [min(...l.map(q => q[c])), max(...l.map(q => q[c]))])}));
     if (NARROW[m.k]) post(p[0], p[1], NARROW[m.k] * (m.k === 'pylon' && p[3] > 18 ? 6 : 1));
     if (m.k === 'turbine') turning.push({spot: [p[0], p[2] + p[3] + 1.4, -p[1]], radius: p[3] * .53, turn: m.t / 1000});
     if (m.k === 'turbine' || p[3] > 50) lights.push([p[0], p[2] + p[3] + 4, -p[1]]);
@@ -219,19 +221,44 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
     scene.add(mesh);
     return mesh;
   }
-  // A pier runs level over the water.
-  function pier(s, l, o) {
-    const y = max(...l.map(q => terrain.top(q[0], q[1]))) + .5, at = (q, up) => [q[0] - o[0], y + up - o[1], -q[1] - o[2]];
-    for (let i = 1; i < l.length; i++) {
-      const [a, b] = [l[i - 1], l[i]], n = max(1, round(hypot(b[0] - a[0], b[1] - a[1]) / 2.5));
-      s.beam(at(a, 0), at(b, 0), 1.6, .12, WOOD);
-      for (let k = 0; k <= n; k++) { const q = [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]; s.beam(at(q, -3), at(q, 0), .16, .16, WOOD); }
+  // A pier runs level over the water: planks across its longest side, piles along the edge, over some a roof on posts.
+  function pier(s, item, o) {
+    const {l, high, wood, roof} = item, wet = max(...l.map(q => terrain.level(...q))), y = item.y = (wet > 0 ? wet : max(...l.map(q => terrain.height(...q))) - high) + high;
+    const at = ([x, n], up) => [x - o[0], y + up - o[1], -n - o[2]], sides = l.slice(1).map((b, i) => [l[i], b, hypot(b[0] - l[i][0], b[1] - l[i][1])]).filter(q => q[2] > .05);
+    const [a, b, length] = sides.reduce((p, q) => q[2] > p[2] ? q : p), ux = (b[0] - a[0]) / length, un = (b[1] - a[1]) / length;
+    // u along that side, v across. Between two cuts the deck is a row of four-cornered pieces.
+    const turned = l.map(([x, n]) => [(x - a[0]) * ux + (n - a[1]) * un, (x - a[0]) * un - (n - a[1]) * ux]), us = turned.map(q => q[0]), cuts = [...us], back = (u, v) => at([a[0] + u * ux + v * un, a[1] + u * un - v * ux], 0);
+    for (let k = Math.ceil(min(...us) / PLANK); k * PLANK < max(...us); k++) cuts.push(k * PLANK);
+    cuts.sort((p, q) => p - q);
+    for (let i = 1; i < cuts.length; i++) {
+      const [c, d] = [cuts[i - 1], cuts[i]], tone = wood.map(v => v * (.86 + .28 * Math.abs(sin(floor((c + d) / 2 / PLANK) * 12.9898) * 43758.5 % 1)));
+      if (d - c < .002) continue;
+      const rows = [];
+      for (let k = 1; k < turned.length; k++) {
+        const [p, q] = [turned[k - 1], turned[k]], v = u => p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]);
+        if (min(p[0], q[0]) <= c + .001 && max(p[0], q[0]) >= d - .001) rows.push([v(c), v(d)]);
+      }
+      rows.sort((p, q) => p[0] + p[1] - q[0] - q[1]);
+      for (let k = 1; k < rows.length; k += 2) s.quad(back(c, rows[k - 1][0]), back(c, rows[k][0]), back(d, rows[k][1]), back(d, rows[k - 1][1]), tone);
     }
+    for (const [p, q, wide] of sides) {
+      s.quad(at(p, -.22), at(q, -.22), at(q, 0), at(p, 0), wood.map(v => v * .8));
+      const n = max(1, round(wide / 2.5));
+      for (let k = 0; k < n; k++) {
+        const t = (k + .5) / n, w = .15 / wide, z = [p[0] + (q[0] - p[0]) * t - (q[1] - p[1]) * w, p[1] + (q[1] - p[1]) * t + (q[0] - p[0]) * w];
+        s.beam(at(z, min(-1, terrain.height(...z) - y - .5)), at(z, -.02), .16, .16, WOOD);
+      }
+    }
+    if (!roof) return;
+    const c = cos(roof[3] / 1000), z = sin(roof[3] / 1000), half = roof[2] / 20, put = (x, up, w) => at([roof[0] / 10 + x * c + w * z, roof[1] / 10 + x * z - w * c], up);
+    for (const [x, w] of SQUARE) s.beam(put(x * half * .85, 0, w * half * .85), put(x * half * .85, 2.5, w * half * .85), .16, .16, WOOD);
+    pyramid(s, put, 2.4, half, half * .55, SLATE);
   }
   function build(group) {
     const near = new Solid(), far = new Solid(), o = group.origin, shift = {value: new T.Vector3()};
-    for (const {k, p, l, turn} of group.list) {
-      if (k === 'pier') { pier(near, l, o); continue; }
+    for (const item of group.list) {
+      const {k, p, turn} = item;
+      if (k === 'pier') { pier(near, item, o); continue; }
       const c = cos(turn), s = sin(turn), y = group.alone ? p[2] : terrain.height(p[0], p[1]), at = (x, up, z) => [p[0] - o[0] + x * c + z * s, y - o[1] + up, -p[1] - o[2] + z * c - x * s];
       SHAPE[k](near, at, p[3]);
       PLAIN[k]?.(far, at, p[3]);
@@ -279,6 +306,16 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
         mesh.visible = away < SMALL + size;
         shift.value.set(o[0] - eye.x, o[1] - eye.y, o[2] - eye.z);
       }
+    },
+    // Height of the pier at (x, n), -Infinity where there is none.
+    deck(x, n) {
+      for (const {l, y, box: [x0, x1, n0, n1]} of piers) {
+        if (x < x0 || x > x1 || n < n0 || n > n1) continue;
+        let on = false;
+        for (let i = 1; i < l.length; i++) { const [ax, an] = l[i - 1], [bx, bn] = l[i]; if (an > n !== bn > n && x < ax + (bx - ax) * (n - an) / (bn - an)) on = !on; }
+        if (on) return y;
+      }
+      return -Infinity;
     },
     // Move a point out of whatever stands there.
     push(p, gap) {

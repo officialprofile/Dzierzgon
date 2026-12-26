@@ -11,6 +11,7 @@ QUERIES = {
         nwr["man_made"]{BOX}; nwr["landuse"~"^(cemetery|quarry|military)$"]{BOX}; nwr["power"~"^(generator|plant|substation|tower)$"]{BOX};
         nwr["railway"]{BOX}; nwr["boundary"="protected_area"]{BOX}; nwr["leisure"="nature_reserve"]{BOX};
       ); out tags center;''',
+    'piers': f'way["man_made"="pier"]["area"="yes"]{BOX}; out geom;',
     'streets': f'way["highway"]["name"]{BOX}; out tags geom;',
     'buildings': f'(way["building"]["building"!="yes"]{BOX}; way["building"]["building:levels"]{BOX}; way["building"]["roof:shape"]{BOX};); out tags center;',
     'power': f'(way["power"~"^(line|minor_line)$"]{BOX};); out geom;',
