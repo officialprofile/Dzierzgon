@@ -1,0 +1,64 @@
+Głosy zwierząt i szum wody to fragmenty tych nagrań, przefiltrowane i z wyrównaną głośnością.
+Fragmenty nagrań na licencji CC BY-SA są udostępnione na tej samej licencji.
+
+lark1.mp3: Sylvester Kociniak, CC BY 4.0, https://www.inaturalist.org/sounds/230925
+lark2.mp3: Paweł Sadkowski, CC0, https://www.inaturalist.org/sounds/1496154
+yellowhammer1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1947559
+yellowhammer2.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/2022020
+corncrake1.mp3: Demian Hiß, CC BY 4.0, https://www.inaturalist.org/sounds/1981601
+corncrake2.mp3: oskar0710, CC BY 4.0, https://www.inaturalist.org/sounds/1976397
+crane1.mp3: prmtl, CC BY 4.0, https://www.inaturalist.org/sounds/1813523
+crane2.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/2153022
+buzzard1.mp3: Alvaro Ortiz Troncoso, CC BY-SA 4.0, https://xeno-canto.org/1175004
+buzzard2.mp3: Alvaro Ortiz Troncoso, CC BY-SA 4.0, https://xeno-canto.org/1174999
+geese1.mp3: tobijw, CC BY 4.0, https://www.inaturalist.org/sounds/1748639
+geese2.mp3: Christian Kahle, CC0, https://xeno-canto.org/1048108
+roe1.mp3: Bartosz Czołczyński, CC0, https://www.inaturalist.org/sounds/1470453
+roe2.mp3: K.P., CC BY 4.0, https://www.inaturalist.org/sounds/1144775
+frog1.mp3: Christoph Moning, CC BY 4.0, https://www.inaturalist.org/sounds/334150
+frog2.mp3: Jono, CC BY 4.0, https://www.inaturalist.org/sounds/1467054
+toad1.mp3: Maciej Boenisch, CC BY 4.0, https://www.inaturalist.org/sounds/2000309
+toad2.mp3: Hubert, CC0, https://www.inaturalist.org/sounds/1988607
+reedwarbler1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/2019918
+reedwarbler2.mp3: Christian Kahle, CC0, https://xeno-canto.org/1149033
+nightingale1.mp3: Sylvester Kociniak, CC BY 4.0, https://www.inaturalist.org/sounds/218324
+nightingale2.mp3: Demian Hiß, CC BY 4.0, https://www.inaturalist.org/sounds/1964706
+eagle1.mp3: Thorsten Hackbarth, CC BY 4.0, https://www.inaturalist.org/sounds/1809174
+stork1.mp3: Pascal Christe, CC BY-SA 4.0, https://xeno-canto.org/824502
+swallow1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1023743
+sparrow1.mp3: Paweł Sadkowski, CC0, https://www.inaturalist.org/sounds/1060498
+sparrow2.mp3: Andrew Skotnicki, CC BY 4.0, https://www.inaturalist.org/sounds/2143976
+dove1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/968846
+dove2.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1837557
+starling1.mp3: Aurelijus Narbutas, CC BY 4.0, https://www.inaturalist.org/sounds/2046581
+starling2.mp3: Christian Kahle, CC0, https://xeno-canto.org/1000026
+wagtail1.mp3: Piotr Panek, CC BY 4.0, https://www.inaturalist.org/sounds/1985842
+blackbird1.mp3: gdzietakpieknie, CC BY 4.0, https://www.inaturalist.org/sounds/1360080
+blackbird2.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1855482
+chiffchaff1.mp3: oskar0710, CC BY 4.0, https://www.inaturalist.org/sounds/1345501
+blackcap1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1951691
+tit1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1798931
+tit2.mp3: gdzietakpieknie, CC BY 4.0, https://www.inaturalist.org/sounds/1304798
+oriole1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1951689
+pigeon1.mp3: valentinkempf, CC0, https://www.inaturalist.org/sounds/1861271
+jay1.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/sounds/1132797
+jay2.mp3: Paweł Sadkowski, CC0, https://www.inaturalist.org/sounds/1598224
+robin1.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1821601
+robin2.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1811723
+thrush1.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1871617
+thrush2.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1822674
+wren1.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1896109
+wren2.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/sounds/1795165
+chaffinch1.mp3: Vlasta Loya, CC0, https://www.inaturalist.org/observations/152022474
+chaffinch2.mp3: autor anonimowy, CC0, https://www.inaturalist.org/observations/13639116
+cuckoo1.mp3: Gerhard Josip Majewski, CC0, https://www.inaturalist.org/sounds/1880353
+cuckoo2.mp3: YleArkisto, CC BY 4.0, https://freesound.org/s/352125/
+woodpecker1.mp3: E. A., CC BY 4.0, https://www.inaturalist.org/observations/199291898
+raven1.mp3, raven2.mp3: aga_l_, CC BY 4.0, https://www.inaturalist.org/observations/312715574
+owl1.mp3: YleArkisto, CC BY 4.0, https://freesound.org/s/243806/
+owl2.mp3: Thibault Noirot, CC0, https://xeno-canto.org/1093349
+deer1.mp3, deer2.mp3: Patrascu Lucian-Marius, CC0, https://www.inaturalist.org/sounds/1718954
+deer3.mp3: Patrascu Lucian-Marius, CC0, https://www.inaturalist.org/sounds/1714554
+fox1.mp3, fox2.mp3, fox3.mp3: Tommy Andriollo, CC BY 4.0, https://www.inaturalist.org/observations/374451863
+fox4.mp3: Andrejus Gaidamavičius, CC BY 4.0, https://www.inaturalist.org/observations/341566866
+stream.mp3: potok Bystra w Zakopanem, GirlWithSoundRecorder, CC0, https://freesound.org/s/841365/

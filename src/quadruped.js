@@ -1,0 +1,379 @@
+// Four-legged animals: one skeleton with different proportions, walking on the real ground.
+import * as T from 'three';
+import {sculpting, finish, surfacePoint, embody, bead} from './creature.js';
+
+const {sin, cos, PI, max, min, abs, atan2, acos, hypot, exp} = Math, TAU = PI * 2;
+const smooth = T.MathUtils.smoothstep, lerp = T.MathUtils.lerp, clamp = T.MathUtils.clamp;
+const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+
+// d: hip and shoulder height, distance between them, radii of the trunk [half width, half height].
+function anatomy(d) {
+  const {hip, shoulder, len, chest, belly, rump, neck, head, legs, tail} = d;
+  const zh = -len / 2, zs = len / 2, bones = [], parts = [];
+  const bone = (name, parent, at) => bones.push({name, parent, at});
+  const add = (bone_, tag, a, b, r, more) => parts.push({bone: bone_, tag, a, b, r, ...more});
+  const spineY = (hip + shoulder) / 2;
+  bone('trunk', null, [0, spineY, 0]);
+  bone('hips', 'trunk', [0, hip, zh * .55]);
+  bone('chest', 'trunk', [0, shoulder, zs * .35]);
+  const n0 = [0, shoulder + chest[1] * .25, zs * .95], n1 = [0, n0[1] + neck.len * sin(neck.up), n0[2] + neck.len * cos(neck.up)];
+  bone('neck', 'chest', n0);
+  bone('head', 'neck', n1);
+  // Trunk: rump, loins, belly, deep chest.
+  const oval = ([w, h]) => ({r: h, s: [w / h, 1, 1]});
+  const body = (bone_, tag, a, b, size) => { const o = oval(size); add(bone_, tag, a, b, o.r, {s: o.s}); };
+  body('hips', 'rump', [0, hip + rump[1] * .05, zh - rump[1] * .1], [0, hip + rump[1] * .1, zh * .45], rump);
+  body('trunk', 'belly', [0, spineY - belly[1] * .02, zh * .5], [0, spineY, zs * .4], belly);
+  body('chest', 'chest', [0, shoulder - chest[1] * .1, zs * .35], [0, shoulder - chest[1] * .12, zs * .85], chest);
+  if (d.hump) body('chest', 'chest', [0, shoulder + chest[1] * .55, zs * .55], [0, shoulder + chest[1] * .5, zs * .8], d.hump);
+  add('chest', 'neck', [0, shoulder, zs * .75], mix(n0, n1, .45), [neck.r[0], (neck.r[0] + neck.r[1]) / 2], {s: [.82, 1, 1]});
+  add('neck', 'neck', mix(n0, n1, .2), mix(n0, n1, 1.02), neck.r, {s: [.85, 1, 1]});
+  // Head: skull, forehead, cheeks, a muzzle over the jaw. Its parts melt over short distances only.
+  const [hx, hy, hz] = n1, L = head.len, R = head.r, drop = head.drop || .12, face = (tag, a, b, r, s_) => add('head', tag, a, b, r, {s: s_, fine: true});
+  const wide = head.wide || .95, [r0, r1] = head.muzzle, m0 = [0, hy - R * (head.low ?? .14), hz + R * .7], m1 = [0, m0[1] - L * drop, hz + L - r1];
+  face('skull', [0, hy + R * .1, hz + R * .02], [0, hy + R * .06, hz + R * .55], [R, R * .84], [wide, .95, 1]);
+  if (head.brow) face('skull', [0, hy + R * .52, hz + R * .4], null, R * head.brow, [1.25, .85, 1]);
+  face('muzzle', m0, m1, head.muzzle, [head.snub || .9, 1, 1]);
+  face('jaw', [0, m0[1] - r0 * .5, hz + R * .35], [0, m1[1] - r1 * .6, m1[2] - r1 * .5], [r0 * .72, r1 * .62], [.88, .8, 1]);
+  if (head.pads) for (const s of [1, -1]) face('muzzle', [s * r1 * .55, m1[1] - r1 * .15, m1[2] + r1 * .1], null, r1 * head.pads, [1, .85, 1]);
+  for (const s of [1, -1]) face('cheek', [s * R * .48, hy - R * .18, hz + R * .25], null, R * (head.cheek || .55), [1, 1, 1]);
+  const ears = [1, -1].map(s => {
+    const {len: l, at: [x, y, z], out = .25, back = .1, ...e} = head.ear, name = s > 0 ? 'earL' : 'earR', root = [s * R * x, hy + R * y, hz + R * z];
+    bone(name, 'head', root);
+    return {...leaf(name, root, [s * out, 1, -back], [s * (e.turn ?? .4), 0, 1], l, e), tip: [root[0] + s * l * out / hypot(out, 1, back), root[1] + l / hypot(out, 1, back), root[2] - l * back / hypot(out, 1, back)]};
+  });
+  // Legs. Front: shoulder, elbow (points back), wrist, toes; from the elbow down a straight column.
+  // Hind: hip, knee (points forward), hock, toes. Hoofed animals stand on long, upright feet: wrist and hock are high.
+  const [wrist, hock] = legs.hoofed ? [.36, .4] : [.22, .31];
+  const feet = {};
+  for (const [side, s] of [['L', 1], ['R', -1]]) {
+    const w = legs.wide, F = legs.front, H = legs.hind, fy = shoulder - chest[1] * .25;
+    const f = [[s * w, fy, zs * .72], [s * w * 1.02, fy * .67, zs * .72 - fy * .1], [s * w * .95, fy * wrist, zs * .72 - fy * .08], [s * w * .95, legs.paw * .8, zs * .72 - fy * .06]];
+    const hy_ = hip - rump[1] * .1;
+    const h = [[s * w * .98, hy_, zh * .85], [s * w * 1.08, hy_ * .66, zh * .85 + hy_ * .12], [s * w * .98, hy_ * hock, zh * .85 - hy_ * .13], [s * w * .98, legs.paw * .8, zh * .85 - hy_ * .1]];
+    for (const [key, j, r, up] of [['f', f, F, 'chest'], ['h', h, H, 'hips']]) {
+      const [A, B, C] = ['U', 'M', 'D'].map(k => key + side + k);
+      bone(A, up, j[0]);
+      bone(B, A, j[1]);
+      bone(C, B, j[2]);
+      if (key === 'h') add(up, 'thigh', [j[0][0] * .75, j[0][1] + rump[1] * .1, j[0][2] + .02 * len], mix(j[0], j[1], .75), [r[0] * 1.25, r[0] * .8], {s: [.62, 1, 1.15]});
+      else add(up, 'chest', [j[0][0] * .8, j[0][1] + chest[1] * .25, j[0][2]], mix(j[0], j[1], .6), [r[0] * 1.2, r[0] * .85], {s: [.65, 1, 1]});
+      add(A, 'upper', mix(j[0], j[1], .15), j[1], [r[0], r[1]], {s: [.85, 1, 1]});
+      add(B, 'lower', j[1], j[2], [r[1], r[2]]);
+      add(C, 'foot', j[2], j[3], [r[2], r[2] * .95]);
+      add(C, 'paw', [j[3][0], legs.paw * .75, j[3][2]], [j[3][0], legs.paw * .62, j[3][2] + legs.paw * 1.5], [legs.paw * .95, legs.paw * .75], {s: [.9, .8, 1]});
+      if (!legs.hoofed) add(B, 'lower', j[2], null, r[2] * 1.15);
+      if (legs.toes) for (let t = 0; t < legs.toes; t++) {
+        const q = (t + .5) / legs.toes * 2 - 1;
+        add(C, 'paw', [j[3][0] + q * legs.paw * .78, legs.paw * .46, j[3][2] + legs.paw * (2.15 - q * q * .4)], null, legs.paw * 1.15 / legs.toes + legs.paw * .12, {fine: true});
+      }
+      feet[key + side] = {names: [A, B, C], j, front: key === 'f'};
+    }
+  }
+  if (tail) {
+    let from = [0, hip + rump[1] * .35, zh - rump[1] * .75], parent = 'hips';
+    tail.r.slice(0, -1).forEach((r, i) => {
+      const to = [0, from[1] - tail.len / (tail.r.length - 1) * (tail.fall?.[i] ?? .5), from[2] - tail.len / (tail.r.length - 1) * .86];
+      bone('tail' + i, parent, from);
+      add('tail' + i, 'tail', from, to, [r, tail.r[i + 1]], {tip: i / (tail.r.length - 2)});
+      parent = 'tail' + i;
+      from = to;
+    });
+  }
+  // Points on the skin: the nose, an eye, and the line of the mouth from corner to corner.
+  const skin = (from, dir) => surfacePoint(parts, d.blend, from, dir), look = head.look || [.78, .3, .62], lip = t => [0, lerp(m0[1] - r0 * .52, m1[1] - r1 * .5, t), lerp(m0[2] + r0 * .1, m1[2], t)];
+  const side = [head.grin ?? .15, .45, .75, 1].map(t => skin(lip(t), [1, -.12, t > .9 ? .55 : 0])), mouth = [...side, skin(lip(1), [0, -.12, 1]), ...side.reverse().map(([x, y, z]) => [-x, y, z])];
+  return {bones, parts, feet, ears, mouth, look, nose: skin(m1, [0, .42, 1]), stroke: [skin([0, hy, hz], [0, 1, -.25]), skin(mix(n0, n1, .45), [0, 1, 0]), skin([0, spineY, zs * .1], [0, 1, 0])], eye: skin([0, hy + R * .1, hz + R * .4], look)};
+}
+
+// An ear: a cupped leaf with a back and a hollow front. base: width at the root, belly: where it is
+// widest, round: shape of the tip (1 pointed, 2 round), all in shares.
+function leaf(bone, root, axis, open, len, {wide, base = .7, belly = .35, round = 1.2, cup = .5}) {
+  const A = new T.Vector3(...axis).normalize(), O = new T.Vector3(...open), S = new T.Vector3(), rows = 10, cols = 8;
+  O.addScaledVector(A, -O.dot(A)).normalize();
+  S.crossVectors(A, O);
+  const position = [], index = [], tags = [];
+  for (const front of [0, 1]) for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+    const u = i / rows, v = j / cols * 2 - 1, w = wide * (u < belly ? lerp(base, 1, sin(u / belly * PI / 2)) : max(0, 1 - ((u - belly) / (1 - belly)) ** round) ** (1 / round));
+    const deep = w * (-cup * (1 - v * v) + front * .22 * (1 - v ** 4)), q = new T.Vector3(...root).addScaledVector(A, len * (u * 1.15 - .15)).addScaledVector(S, w * v).addScaledVector(O, deep), k = position.length / 3;
+    position.push(q.x, q.y, q.z);
+    tags.push(front && abs(v) < .9 ? 'inner' : 'ear');
+    if (i && j) index.push(...front ? [k, k - 1, k - cols - 2, k, k - cols - 2, k - cols - 1] : [k, k - cols - 2, k - 1, k, k - cols - 1, k - cols - 2]);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const normal = [...g.attributes.normal.array];
+  for (let i = 0; i < normal.length; i += 3) if (hypot(normal[i], normal[i + 1], normal[i + 2]) < .5) normal.splice(i, 3, A.x, A.y, A.z);      // the very tip
+  return {bone, tags, position, index, normal};
+}
+
+const cache = new Map(), DARK = new T.Color('#120c08');
+// Shapes are built once per species and shared by all its members.
+export function* shaping(species, d = SPEC[species]) {
+  if (!cache.has(species)) {
+    const a = anatomy(d);
+    const R = d.head.r, ball = (d.head.eyes || .15) * R, hue = new T.Color();
+    cache.set(species, {...a, ...yield* sculpting({bones: a.bones, parts: a.parts, cell: d.cell, blend: d.blend, sheets: a.ears, paint(p, n, tag) {
+      // Short hair and dark skin around the eyes and the nose; no coat is of one even colour.
+      const [hex, hair] = d.paint(p, n, tag, a, d), eye = hypot(abs(p[0]) - a.eye[0], p[1] - a.eye[1], p[2] - a.eye[2]), nose = hypot(p[0] - a.nose[0], p[1] - a.nose[1], p[2] - a.nose[2]) / R;
+      const [x, y, z] = p.map(v => v / d.hip), patch = sin(x * 9 + sin(z * 7) * 1.7) * sin(y * 11 + sin(x * 8 + z * 5)) * sin(z * 10 + 1.3);
+      hue.set(hex).multiplyScalar(1 + patch * .16).lerp(DARK, 1 - smooth(eye, ball * 1.05, ball * 1.75));
+      return [hue, hair * smooth(eye, ball, ball * 3) * smooth(nose, .15, .6)];
+    }})});
+  }
+  return cache.get(species);
+}
+
+export function quadruped(species, d, uniforms, shells = 0) {
+  const shape = finish(shaping(species, d)), it = embody(shape, uniforms, {shells, hair: d.fur, density: d.density});
+  const {joints: J, root} = it;
+  const R = d.head.r, ball = R * (d.head.eyes || .15);
+  for (const s of [1, -1]) {
+    // The eyeball sits in the skull between two lids; the pupil looks out along its axis.
+    const socket = new T.Group(), out = new T.Vector3(s * shape.look[0] * .75, shape.look[1] * .3, shape.look[2]).normalize(), pupil = bead(uniforms, 1, '#050302'), P = pupil.geometry = new T.SphereGeometry(1, 16, 5, 0, TAU, 0, d.head.pupil || .75).rotateX(PI / 2);
+    socket.position.set(...shape.eye.map((v, i) => (i ? v : v * s) - J.head.rest[i])).addScaledVector(out, -ball * .6);
+    socket.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), out);
+    // A cap lying on the eyeball, narrowed to a slit in some.
+    for (let i = 0, a = P.attributes.position; i < a.count; i++) { const q = new T.Vector3(a.getX(i) * (d.head.slit || 1), a.getY(i), a.getZ(i)).setLength(ball * 1.03); a.setXYZ(i, q.x, q.y, q.z); }
+    socket.add(bead(uniforms, ball, d.head.iris || '#1a0f06'), pupil);
+    for (const [turn, open] of [[-.32, d.head.calm || .42], [PI + .3, .31]]) {
+      const lid = bead(uniforms, 1, d.head.lid || '#1b130d');
+      lid.geometry = new T.SphereGeometry(ball * 1.2, 14, 6, 0, TAU, 0, PI * open).rotateX(turn);
+      lid.material.side = T.DoubleSide;
+      socket.add(lid);
+    }
+    J.head.add(socket);
+  }
+  const nose = bead(uniforms, d.head.muzzle[1] * d.head.nose, d.head.pink || '#0d0a09', [1.2, .85, .7]);
+  nose.position.set(0, shape.nose[1] - J.head.rest[1], shape.nose[2] - J.head.rest[2] - d.head.muzzle[1] * d.head.nose * .35);
+  const local = q => q.map((v, i) => v - J.head.rest[i]), lips = shape.mouth, chin = lips[4];
+  J.head.add(nose, horn(lips.map(local), [R * .022, R * .022], '#0e0806', uniforms), horn([shape.nose, mix(shape.nose, chin, .5), chin].map(local), [R * .02, R * .02], '#0e0806', uniforms, 4));
+  d.extras?.(J, shape, uniforms);
+
+  // ---- movement ----
+  const angle = (from, to) => { const a = atan2(to[2] - from[2], to[1] - from[1]); return a < 0 ? a + TAU : a; };
+  const legs = Object.entries(shape.feet).map(([key, {names, j, front}]) => ({key, front, left: key[1] === 'L', bones: names.map(n => J[n]),
+    rest: j, lengths: [0, 1, 2].map(i => hypot(j[i + 1][1] - j[i][1], j[i + 1][2] - j[i][2])), angles: [0, 1, 2].map(i => angle(j[i], j[i + 1])), lean: atan2(j[3][2] - j[0][2], j[0][1] - j[3][1]), root: J[names[0]].position.z}));
+  const legLength = d.hip * .92, v = new T.Vector3(), tails = Object.keys(J).filter(n => /^tail/.test(n)).map(n => J[n]);
+  let phase = 0, clock = Math.random() * 50, idle = 0, pitch = 0, roll = 0, sit = 0, pace = 0, look = 0;
+
+  // speed (m/s), turn (rad/s), height(x, z): ground in scene coordinates; rests: sits down when it has stood for a while.
+  // gaze: angle to what it looks at; pet: how much it enjoys being stroked, 0-1.
+  function update(dt, {speed = 0, turn = 0, height, rests = true, gaze: aim, pet = 0}) {
+    clock += dt;
+    pace += (speed - pace) * min(1, dt * 8);
+    idle = speed ? 0 : idle + dt;
+    sit += ((rests && idle > 7 ? 1 : 0) - sit) * min(1, dt * 2.5);
+    const f = pace / legLength;                                   // speed in leg lengths per second
+    const run = smooth(f, 9, 20), trot = smooth(f, 3, 6), move = smooth(f, .1, 1.2);
+    const stride = legLength * lerp(lerp(1.06, 2, trot), 5.2, run), sweep = legLength * lerp(lerp(.66, .8, trot), 1.1, run), duty = sweep / stride;
+    phase += dt * pace / stride;
+    const wave = phase * TAU;
+
+    // Lean with the ground under the four feet.
+    const under = legs.map(l => { v.set(l.rest[0][0], 0, l.rest[3][2]); root.localToWorld(v); return height(v.x, v.z) - root.position.y; });
+    const mean = pick => { let s = 0, c = 0; legs.forEach((l, i) => { if (pick(l)) { s += under[i]; c++; } }); return s / c; };
+    const front = mean(l => l.front), back = mean(l => !l.front), left = mean(l => l.left), right = mean(l => !l.left);
+    const ease = min(1, dt * 10);
+    pitch += (atan2(front - back, d.len) - pitch) * ease;
+    roll += (atan2(left - right, d.legs.wide * 2) * .55 - roll) * ease;
+    const bounce = move * (abs(sin(wave)) * .025 * trot * (1 - run) + run * .07 * sin(wave + .6)) * legLength * 3;
+    const breath = sin(clock * 2.1) * .004 * d.hip;
+    const y = (front + back) / 2 - abs(sin(pitch)) * legLength * .12 + bounce + breath - sit * d.hip * (d.rear ? .2 : .3) - move * .03 * legLength - run * .06 * legLength;
+    J.trunk.position.y = J.trunk.rest[1] + y;
+    // Marmots stand up on their hind legs to keep watch.
+    const upright = d.rear ? sit : 0, lift = sit * (d.rear || .85) + run * sin(wave + .4) * .1;
+    const flex = run * sin(wave - .5) * .2;
+    J.trunk.rotation.set(-pitch * .96 - lift, 0, roll - turn * .06 * (1 + run), 'YXZ');
+    J.hips.rotation.x = -flex + sit * -.15;
+    J.chest.rotation.x = flex * .6 + sit * .2;
+    J.chest.rotation.y = turn * .1;
+
+    // Look around when standing, steady the head when moving.
+    const gaze = (1 - move) * (sin(clock * .31) * .55 + sin(clock * .83) * .2) * (sin(clock * .11) > -.3 ? 1 : .2);
+    look += ((aim === undefined ? gaze : clamp(aim, -1.15, 1.15)) + turn * .35 - look) * min(1, dt * 3);
+    J.neck.rotation.set((pitch + lift) * (d.rear ? .45 : .55) + run * .16 - sit * .12 + sin(wave * 2) * .03 * trot, look * .5, 0);
+    J.head.rotation.set((pitch + lift) * .4 + run * .12 + (1 - move) * sin(clock * .19) * .1 + pet * (.14 + .05 * sin(clock * 1.9)), look * .5, sin(clock * .23) * .06 * (1 - move) + pet * .13 * sin(clock * .9));
+    // Ears turn to a sound now and then and lie back in a run.
+    [J.earL, J.earR].forEach((b, i) => { b.rotation.set(-run * .5 - pet * .35, 0, (i ? 1 : -1) * run * .15 + (sin(clock * .7 + i * 2.1) > .9 ? sin(clock * 24) * .12 : 0)); });
+    tails.forEach((b, i) => {
+      const k = i / max(1, tails.length - 1);
+      b.rotation.x = (d.tail.carry ?? 0) * (i ? .3 : 1) * (1 - .8 * run) + run * (i ? .02 : .12) * sin(wave - i * .8) + sin(clock * 1.3 - i) * .03 + sit * (i ? -.08 : lift + .15 + atan2(d.tail.fall?.[0] ?? .5, .86));
+      b.rotation.y = sin(clock * 1.5 - i * .7) * .1 * (1 - run) + pet * sin(clock * 7 - i * .6) * .16 + sin(wave - i * .9) * .09 * move - turn * .22 + sit * (.3 + .35 * k);
+    });
+
+    // Every foot stays where it lands: the leg is solved from hip to ground.
+    root.updateMatrixWorld(true);
+    const trunk = J.trunk.rotation.x, base = {f: trunk + J.chest.rotation.x, h: trunk + J.hips.rotation.x};
+    legs.forEach((l, i) => {
+      const walk = (l.left ? 0 : .5) + (l.front ? .25 : 0), trotting = l.front === l.left ? 0 : .5, gallop = (l.front ? .48 : 0) + (l.left ? 0 : .12);
+      let c = phase + lerp(lerp(walk, trotting, trot), gallop, run);
+      c -= Math.floor(c);
+      const planted = c < duty, s = planted ? c / duty : (c - duty) / (1 - duty);
+      const reach = planted ? .5 - s : smooth(s, 0, 1) - .5, arc = planted ? 0 : sin(s * PI);
+      let z = l.rest[3][2] + move * reach * sweep; const h = move * arc * legLength * lerp(.17, .34, run), fold = planted ? 0 : move * sin(PI * s ** .75) * (l.front ? lerp(.95, 1.3, run) : lerp(.6, .9, run));
+      v.set(l.rest[0][0], 0, z);
+      root.localToWorld(v);
+      let ground = height(v.x, v.z) - root.position.y;
+      if (l.front && upright > .01) {                             // paws held at the chest
+        ground = lerp(ground, y + shape.feet.fL.j[0][1] * .95, upright);
+        z = lerp(z, d.len * .28, upright);
+      }
+      if (!l.front) z += sit * d.len * (d.rear ? .3 : .5);
+      // The shoulder blade glides along the ribs with the leg.
+      l.bones[0].position.z = l.root + move * reach * sweep * (l.front ? .24 : .08);
+      l.bones[0].updateWorldMatrix(false, false);
+      const joint = l.bones[0].getWorldPosition(v);
+      root.worldToLocal(joint);
+      const hip = [0, joint.y, joint.z], toe = [0, ground + h + d.legs.paw * .8, z];
+      // The foot leans with the whole leg while it carries and folds back when it swings forward.
+      const lean = atan2(toe[2] - hip[2], hip[1] - toe[1]) - l.lean, a3 = l.angles[2] - lean * move + fold + (l.front ? 0 : sit * (d.rear ? .95 : -1.15)) + (l.front ? upright * .8 : 0);
+      let ay = toe[1] - cos(a3) * l.lengths[2], az = toe[2] - sin(a3) * l.lengths[2];
+      const [A, B] = l.lengths;
+      let D = hypot(ay - hip[1], az - hip[2]);
+      const far = (A + B) * .995;
+      if (D > far) { ay = hip[1] + (ay - hip[1]) * far / D; az = hip[2] + (az - hip[2]) * far / D; D = far; }
+      D = max(D, abs(A - B) + .002);
+      const to = angle(hip, [0, ay, az]), bend = acos(clamp((A * A + D * D - B * B) / (2 * A * D), -1, 1));
+      const a1 = to + (l.front ? bend : -bend), knee = [0, hip[1] + cos(a1) * A, hip[2] + sin(a1) * A], a2 = angle(knee, [0, ay, az]);
+      const t1 = a1 - l.angles[0], t2 = a2 - l.angles[1], t3 = a3 - l.angles[2], p = l.front ? base.f : base.h;
+      const wrap = q => atan2(sin(q), cos(q));
+      l.bones[0].rotation.x = wrap(t1 - p);
+      l.bones[1].rotation.x = wrap(t2 - t1);
+      l.bones[2].rotation.x = wrap(t3 - t2);
+    });
+  }
+  return {...it, stroke: shape.stroke, update, get sitting() { return sit; }, height: d.hip + d.rump[1]};
+}
+
+// ---- species (metres) ----
+const mixed = (a, b, t) => new T.Color(a).lerp(new T.Color(b), clamp(t, 0, 1));
+const FACE = ['skull', 'cheek', 'muzzle', 'jaw'], LEG = ['upper', 'lower', 'foot', 'paw'];
+// How far along the muzzle a point of the head lies: 0 at the eye, 1 at the nose.
+const ahead = (p, a) => clamp((p[2] - a.eye[2]) / (a.nose[2] - a.eye[2]), -1, 1);
+export const SPEC = {
+  fox: {hip: .335, shoulder: .325, len: .36, chest: [.062, .092], belly: [.055, .07], rump: [.062, .078],
+    neck: {len: .15, up: .72, r: [.066, .052]}, head: {len: .168, r: .05, wide: 1.0, muzzle: [.027, .0125], low: .2, drop: .1, cheek: .6, look: [.66, .3, .7], slit: .4, eyes: .155, nose: .75, iris: '#8a5a1c',
+      ear: {len: .088, wide: .031, at: [.62, .6, -.02], out: .2, turn: .3, base: .9, belly: .22, round: 1.15, cup: .5}},
+    legs: {wide: .052, paw: .0165, front: [.032, .0195, .0125], hind: [.043, .021, .0125]},
+    tail: {len: .43, r: [.026, .046, .06, .05, .012], fall: [.75, .62, .4, .3], carry: -.16},
+    cell: .0085, blend: .0125, fur: .026, density: 235,
+    paint(p, n, tag, a) {
+      const RUST = '#8a5232', DEEP = '#5f3826', CREAM = '#ded5c7', SOOT = '#1b1512';
+      if (tag === 'tail') { const z = -p[2]; return [mixed(mixed(n[1] > .2 ? DEEP : RUST, '#4d2a1a', smooth(z, .4, .52)), '#efe8dc', smooth(z, .53, .56)), z > .56 ? .9 : 1.55]; }
+      if (tag === 'ear') return [mixed('#8a4a2a', SOOT, (p[1] - a.eye[1] - .035) / .03), .14];
+      if (tag === 'inner') return ['#cbbba6', .3];
+      if (FACE.includes(tag)) {
+        // White cheeks and lips, a dark smudge from the eye to the whiskers.
+        const t = ahead(p, a), line = lerp(a.eye[1] - .027, a.nose[1] - .007, max(0, t)), white = smooth(line - p[1], -.003, .004), smudge = (1 - smooth(abs(t - .5), .12, .4)) * smooth(abs(p[0]), .006, .014);
+        return [mixed(mixed(RUST, SOOT, smudge * .5), CREAM, white), tag === 'cheek' && t < 0 ? lerp(.35, .85, white) : lerp(.28, .1, smooth(t, 0, .4))];
+      }
+      if (tag === 'paw' || tag === 'foot') return [SOOT, .1];
+      if (tag === 'lower') return [mixed(SOOT, '#7b3a1a', smooth(p[1], .13, .2)), .16];
+      if (tag === 'upper' || tag === 'thigh') return [n[1] < -.3 ? '#a8663c' : RUST, tag === 'thigh' ? .7 : .35];
+      if (tag === 'neck') return n[1] < -.05 && n[2] > -.6 ? [CREAM, 1.2] : [RUST, 1.05];
+      if (tag === 'chest' && n[2] > .45 && n[1] < .3) return [CREAM, 1.1];
+      return [mixed(mixed(RUST, '#cbb49a', (-.45 - n[1]) * 4), DEEP, (n[1] - .35) * 1.6), .85];
+    }},
+  // A long wedge of a head, high shoulders, a mane along the back.
+  boar: {hip: .62, shoulder: .7, len: .8, chest: [.16, .235], belly: [.165, .205], rump: [.145, .18], hump: [.09, .12],
+    neck: {len: .24, up: .06, r: [.185, .135]}, head: {len: .43, r: .115, wide: .84, muzzle: [.082, .044], low: .3, drop: .3, cheek: .6, snub: .92, look: [.76, .4, .5], eyes: .1, nose: .82, pink: '#4a3a34', iris: '#2a170c',
+      ear: {len: .13, wide: .05, at: [.62, .75, -.2], out: .35, back: .15, turn: .4, base: .8, belly: .3, round: 1.5, cup: .5}},
+    legs: {hoofed: true, wide: .115, paw: .026, front: [.078, .042, .026], hind: [.105, .044, .026]}, tail: {len: .2, r: [.02, .01, .02], fall: [1.3, 1.4]},
+    cell: .019, blend: .034, fur: .036, density: 120,
+    paint(p, n, tag, a) {
+      const DUSK = '#2b231d', BROWN = '#51432f', ASH = '#7a6b55', t = ahead(p, a), grain = sin(p[0] * 91 + p[2] * 47) * sin(p[1] * 77 - p[2] * 39) * .22;
+      if (tag === 'ear') return [DUSK, .6];
+      if (tag === 'inner') return ['#5d4c3d', .4];
+      if (FACE.includes(tag)) return [mixed(mixed(BROWN, ASH, .3 + grain + (a.eye[1] - .04 - p[1]) * 3), '#41352b', smooth(t, .5, .95)), lerp(.6, .08, smooth(t, 0, .7))];
+      if (LEG.includes(tag) && tag !== 'upper') return [mixed('#1a1512', DUSK, (p[1] - .12) / .3), tag === 'paw' ? .08 : .4];
+      if (tag === 'upper') return [mixed(DUSK, mixed(BROWN, ASH, grain + .25), (p[1] - .3) / .18), lerp(.4, .85, smooth(p[1], .3, .48))];
+      if (tag === 'tail') return [DUSK, .8];
+      return [mixed(mixed(BROWN, ASH, grain + .25 - n[1] * .3), DUSK, (n[1] - .55) * 2.4), lerp(.85, 1.5, smooth(n[1], .6, .95))];
+    },
+    extras(J, a, uniforms) {
+      // The lower tusks of a boar.
+      const m = a.mouth[2].map((v, i) => v - J.head.rest[i]);
+      for (const s of [1, -1]) J.head.add(horn([[s * .04, m[1] - .004, m[2]], [s * .056, m[1] + .016, m[2] + .006], [s * .058, m[1] + .044, m[2] - .006]], [.0068, .0014], '#d9cfb8', uniforms, 6));
+    }},
+  deer: {hip: 1.04, shoulder: 1.03, len: 1.0, chest: [.155, .265], belly: [.16, .215], rump: [.16, .2],
+    neck: {len: .52, up: .95, r: [.16, .088]}, head: {len: .35, r: .086, wide: .86, muzzle: [.062, .042], low: .16, drop: .3, cheek: .56, snub: .82, look: [.86, .24, .44], eyes: .17, nose: .56,
+      ear: {len: .2, wide: .047, at: [.78, .5, -.3], out: 1, back: .3, turn: .8, base: .4, belly: .45, round: 1.5, cup: .6}},
+    legs: {hoofed: true, wide: .12, paw: .026, front: [.085, .043, .025], hind: [.12, .05, .026]}, tail: {len: .15, r: [.035, .018], fall: [1.2]},
+    cell: .021, blend: .032, fur: .016, density: 150,
+    paint(p, n, tag, a) {
+      const RED = '#7c5133', GREY = '#5c4636', t = ahead(p, a);
+      if (tag === 'ear') return ['#6b5140', .25];
+      if (tag === 'inner') return ['#c4b096', .5];
+      if (FACE.includes(tag)) return [mixed(mixed('#6f5240', '#8a6c52', smooth(t, 0, .7)), '#cbb99f', smooth(a.nose[1] - .03 - p[1] + (1 - t) * -.09, 0, .02) * smooth(t, .5, .8)), .22];
+      if (tag === 'paw') return ['#17110d', .1];
+      if (tag === 'neck') return [mixed('#4a3324', '#694a33', n[1] + .2), 2.1];
+      if (tag === 'tail' || tag === 'rump' && n[2] < -.7) return ['#c9ae88', 1];
+      if (LEG.includes(tag)) return [mixed(GREY, RED, (p[1] - .45) / .3), .4];
+      return [mixed(mixed(RED, '#a58a6c', -n[1] * 1.6 - .5), '#5a3c28', (n[1] - .75) * 3), .8];
+    },
+    extras(J, a, uniforms) { antlers(J.head, a, uniforms); }},
+  // The smallest deer here: no tail to be seen, a white patch behind, a black nose.
+  roe: {hip: .71, shoulder: .66, len: .6, chest: [.1, .165], belly: [.108, .142], rump: [.108, .142],
+    neck: {len: .34, up: 1.02, r: [.088, .056]}, head: {len: .2, r: .058, wide: .92, muzzle: [.04, .027], low: .18, drop: .35, cheek: .54, snub: .84, look: [.84, .26, .47], eyes: .2, nose: .62,
+      ear: {len: .135, wide: .034, at: [.72, .55, -.35], out: .55, back: .2, turn: .6, base: .45, belly: .45, round: 1.6, cup: .6}},
+    legs: {hoofed: true, wide: .078, paw: .02, front: [.05, .027, .0165], hind: [.074, .03, .0165]}, tail: {len: .03, r: [.02, .012], fall: [1.2]},
+    cell: .0155, blend: .022, fur: .014, density: 170,
+    paint(p, n, tag, a) {
+      const RED = '#9a5a30', PALE = '#c79a6c', t = ahead(p, a);
+      if (tag === 'ear') return ['#7d5a3f', .25];
+      if (tag === 'inner') return ['#d5c6ae', .5];
+      if (FACE.includes(tag)) return [mixed(mixed('#8a6544', '#5d4634', smooth(t, .35, .75)), '#e2d9c8', max(smooth(a.nose[1] - .016 - p[1], -.004, .008) * smooth(t, .4, .8), smooth(t, .8, .86) * (1 - smooth(t, .93, .97)))), .2];
+      if (tag === 'paw') return ['#17110d', .1];
+      if (tag === 'tail' || tag === 'rump' && n[2] < -.72 && abs(p[0]) < .07) return ['#efe6d2', .9];
+      if (LEG.includes(tag)) return [mixed(PALE, RED, (p[1] - .2) / .35), .3];
+      return [mixed(mixed(RED, PALE, -n[1] * 1.5 - .4), '#7f4926', (n[1] - .7) * 2.5), .7];
+    },
+    extras(J, a, uniforms) { spikes(J.head, a, uniforms); }},
+  hare: {hip: .27, shoulder: .235, len: .27, chest: [.058, .07], belly: [.064, .075], rump: [.068, .08],
+    neck: {len: .08, up: .85, r: [.048, .036]}, head: {len: .115, r: .038, wide: .92, muzzle: [.027, .02], low: .24, drop: .2, cheek: .62, snub: .95, look: [.9, .28, .32], eyes: .24, nose: .34, pink: '#7d5d52', iris: '#a86a22', pupil: .62,
+      ear: {len: .15, wide: .026, at: [.45, .72, -.25], out: .22, back: .35, turn: .8, base: .55, belly: .5, round: 1.6, cup: .7}},
+    legs: {wide: .042, paw: .0145, front: [.024, .0155, .012], hind: [.046, .021, .0145]}, tail: {len: .07, r: [.022, .018], fall: [.2]},
+    cell: .0085, blend: .0125, fur: .016, density: 260,
+    paint(p, n, tag, a) {
+      const SAND = '#8d7450', DARK = '#4c3d2b', WHITE = '#e6dfd0', t = ahead(p, a), grain = sin(p[0] * 210 + p[2] * 140) * sin(p[1] * 190 - p[2] * 95) * .5;
+      if (tag === 'ear') return [mixed('#85704f', '#14100c', smooth(p[1] - a.eye[1], .115, .13)), .18];
+      if (tag === 'inner') return ['#c9b08f', .25];
+      if (tag === 'tail') return [mixed(WHITE, '#17120e', (n[1] - .1) * 3), 1.3];
+      if (FACE.includes(tag)) return [mixed(mixed(SAND, DARK, .25 + grain * .6), WHITE, smooth(a.nose[1] - .012 - p[1], -.002, .008)), lerp(.4, .16, smooth(t, 0, .5))];
+      if (LEG.includes(tag)) return [mixed('#a3804f', SAND, .4), .5];
+      return [mixed(mixed(SAND, DARK, .2 + grain + (n[1] - .4) * .7), WHITE, (-.45 - n[1]) * 4), .95];
+    }}
+};
+
+export function horn(points, radii, hex, uniforms, steps = 14) {
+  const curve = new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p))), g = new T.TubeGeometry(curve, steps, 1, 7), p = g.attributes.position, c = new T.Vector3(), q = new T.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.floor(i / 8) / steps, r = lerp(radii[0], radii[1], t);
+    curve.getPointAt(t, c);
+    q.fromBufferAttribute(p, i).sub(c).multiplyScalar(r).add(c);
+    p.setXYZ(i, q.x, q.y, q.z);
+  }
+  g.computeVertexNormals();
+  const m = bead(uniforms, 1, hex);
+  m.geometry = g;
+  return m;
+}
+function antlers(head, a, u) {
+  for (const s of [1, -1]) {
+    const o = [s * .045, .1, .02], beam = [o, [s * .16, .26, -.12], [s * .33, .5, -.14], [s * .34, .78, .02]];
+    head.add(horn(beam, [.02, .008], '#8d7350', u));
+    for (const [from, to] of [[[s * .06, .13, 0], [s * .1, .2, .24]], [[s * .17, .28, -.12], [s * .24, .36, .13]], [[s * .31, .5, -.13], [s * .42, .68, -.05]], [[s * .34, .62, -.08], [s * .26, .84, -.14]]]) {
+      head.add(horn([from, mix(from, to, .5).map((v, i) => i === 1 ? v - .02 : v), to], [.013, .004], '#b9a27c', u));
+    }
+  }
+}
+// A roebuck carries short, upright antlers with three points each.
+function spikes(head, a, u) {
+  for (const s of [1, -1]) {
+    head.add(horn([[s * .022, .05, .012], [s * .034, .13, .012], [s * .046, .225, -.004]], [.0105, .003], '#54402c', u));
+    for (const [from, to] of [[[s * .033, .125, .012], [s * .036, .165, .05]], [[s * .039, .165, .006], [s * .05, .205, -.042]]]) head.add(horn([from, mix(from, to, .5), to], [.0065, .0022], '#8d7350', u, 5));
+  }
+}

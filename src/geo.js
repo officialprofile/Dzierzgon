@@ -1,0 +1,85 @@
+// Pure functions shared by the app and the tests. Coordinates are metres from
+// the grid origin: x east, n north. In the three.js scene z = -n.
+
+export async function bytes(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const raw = await res.arrayBuffer(), head = new Uint8Array(raw, 0, 2);
+  // Some servers already undo the gzip; the magic number tells.
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return raw;
+  return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+// Heights in metres from the packed grid (see pack_height in pipeline/build.py).
+export function unpackHeight(buffer, width) {
+  const b = new Uint8Array(buffer), size = b.length / 2, out = new Float32Array(size), above = new Int32Array(width);
+  for (let k = 0; k < size;) {
+    for (let i = 0, run = 0; i < width; i++, k++) {
+      const z = b[k] | b[k + size] << 8;
+      run += (z >>> 1) ^ -(z & 1);
+      above[i] += run;
+      out[k] = above[i] / 50;
+    }
+  }
+  return out;
+}
+
+export function bilinear(grid, width, height, gx, gy) {
+  const x = Math.max(0, Math.min(width - 1.001, gx)), y = Math.max(0, Math.min(height - 1.001, gy));
+  const i = x | 0, j = y | 0, a = x - i, b = y - j, k = j * width + i;
+  return (grid[k] * (1 - a) + grid[k + 1] * a) * (1 - b)
+    + (grid[k + width] * (1 - a) + grid[k + width + 1] * a) * b;
+}
+
+export function segmentDistance(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+export function lineDistance(x, n, points) {
+  let best = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    best = Math.min(best, segmentDistance(x, n, ...points[i - 1], ...points[i]));
+  }
+  return best;
+}
+
+// Sun direction as [east, up, north] at 53.92 N, 19.35 E for the time shown by the clocks there
+// in the middle of the month (summer time from April to October).
+export function sunDirection(hour, month) {
+  const rad = Math.PI / 180, lat = 53.92 * rad, day = month * 30.4 - 15;
+  const g = (357.5 + .9856 * day) * rad, long = (280.5 + .9856 * day) * rad + 1.915 * rad * Math.sin(g);
+  const dec = Math.asin(Math.sin(23.44 * rad) * Math.sin(long));
+  // The sundial is ahead of or behind the clock by up to a quarter of an hour.
+  const dial = (9.87 * Math.sin(2 * long) - 7.66 * Math.sin(g)) / 60;
+  const h = (hour - (month > 3 && month < 11 ? 1 : 0) + (19.35 - 15) / 15 + dial - 12) * 15 * rad;
+  return [
+    -Math.cos(dec) * Math.sin(h),
+    Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h),
+    Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(h)
+  ];
+}
+
+// First point where a ray meets the ground. height(x, n) gives metres a.s.l.
+export function hitTerrain(height, origin, dir, far = 25000) {
+  let t = 1, last = 0;
+  while (t < far) {
+    const x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
+    if (y < height(x, -z)) {
+      for (let i = 0; i < 12; i++) {
+        const m = (last + t) / 2;
+        if (origin.y + dir.y * m < height(origin.x + dir.x * m, -(origin.z + dir.z * m))) t = m; else last = m;
+      }
+      return {x: origin.x + dir.x * t, n: -(origin.z + dir.z * t), d: t};
+    }
+    last = t;
+    t += Math.max(1, t * .008);
+  }
+  return null;
+}
+
+export const KINDS = {
+  village: 'miejscowość', part: 'część miejscowości', hill: 'wzgórze', lake: 'jezioro', church: 'kościół', palace: 'zamek / dwór', cemetery: 'cmentarz',
+  public: 'budynek publiczny', nature: 'przyroda', sight: 'ciekawe miejsce'
+};
