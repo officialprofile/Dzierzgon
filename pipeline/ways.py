@@ -64,8 +64,8 @@ def joined(ways):
     return out
 
 
-def roads():
-    """{lines: {kind: [[width in dm, steps...]]}, areas: {kind: [steps]}} and the same lines as [(kind, width, main road, points)]."""
+def lines():
+    """Roads and paths of the database: [(kind, width, main road, points)]."""
     ways = []
     for g, a in geo.bdot('SKJZ_L'):
         kind = SURFACE.get(a['MATERIALNAWIERZCHNI'], DIRT)
@@ -74,16 +74,18 @@ def roads():
     for g, a in geo.bdot('SKRP_L'):
         kind = SURFACE.get(a['MATERIALNAWIERZCHNI'], DIRT)
         ways += [((kind, float(a['SZEROKOSC'] or 1.5), False), pts) for pts in geo.lines(g)]
-    lines, flat = {k: [] for k in (ASPHALT, PAVED, SLABS, GRAVEL, DIRT)}, []
-    for (kind, wide, main), pts in joined([w for w in ways if inside(w[1])]):
-        pts = simplify(pts)
+    return [(kind, wide, main, simplify(pts)) for (kind, wide, main), pts in joined([w for w in ways if inside(w[1])])]
+
+
+def roads(flat, squares):
+    """{lines: {kind: [[width in dm, steps...]]}, areas: {kind: [[steps of the outline, steps of every hole]]}}.
+
+    squares: {kind: [rings]} (streets.py)."""
+    lines = {k: [] for k in (ASPHALT, PAVED, SLABS, GRAVEL, DIRT)}
+    for kind, wide, _, pts in flat:
         lines[kind].append([round(wide * 10)] + coded(pts))
-        flat.append((kind, wide, main, pts))
-    areas = {ASPHALT: [], PAVED: [], GRAVEL: [], SLABS: []}
-    for g, a in geo.bdot('PTPL_A'):
-        kind = SURFACE.get(a['MATERIALNAWIERZCHNI'])
-        areas.get(kind, []).extend(coded(simplify(geo.points(p))) for p in geo.polygons(g) if inside(geo.points(p)))
-    return {'lines': lines, 'areas': areas}, flat
+    areas = {k: [[coded(r) for r in rings] for rings in squares.get(k, [])] for k in (ASPHALT, PAVED, GRAVEL, SLABS)}
+    return {'lines': lines, 'areas': areas}
 
 
 def bridges(ground):

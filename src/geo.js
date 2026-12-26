@@ -34,7 +34,8 @@ export function bilinear(grid, width, height, gx, gy) {
 export function segmentDistance(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+  const u = px - ax - t * dx, v = py - ay - t * dy;
+  return Math.sqrt(u * u + v * v);                       // much faster than hypot
 }
 
 export function lineDistance(x, n, points) {

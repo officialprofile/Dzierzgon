@@ -3,6 +3,8 @@ import * as T from 'three';
 import {createPatches, material} from './patches.js';
 import {bytes} from './geo.js';
 
+// Kind of a chimney among the buildings, measured on its roof.
+const STACK = 5;
 // Each vertex: place = (across, level, along) on the unit house, kind = part and wall axis.
 // Parts: 0 wall, 1 roof (its side in place of the axis), 2 chimney, 3 the triangle at the end: wall under a gable, roof where it is hipped.
 function house() {
@@ -26,17 +28,17 @@ function house() {
 const vertex = `
   // door: number of its wall (-1: none), place along the wall, its sill below the eaves, half its width (the fraction)
   // and the height of a storey in centimetres.
-  // roof: height of the ridge above the eaves, 1 if hipped, colour, 1 for a lean-to: its ridge is over the right wall.
+  // roof: height of the ridge above the eaves, 1 if hipped (2 more where its chimneys are known), colour, 1 for a lean-to: its ridge is over the right wall.
   attribute vec2 kind; attribute vec4 door, roof;
   varying vec3 vWorld, vRoof; varying vec2 vFace; varying float vPart, vType, vSeed, vLit, vSpan, vRows; varying vec3 vFoot; varying vec4 vDoor; varying float vRow;
   // more: height of the ground at the four corners above slot.y.
   float footing(float x, float z){ return mix(mix(more.z, more.w, x), mix(more.x, more.y, x), z); }
   void main(){
     float type = mod(floor(look.w), 8.), part = kind.x, wall = slot.w, hw = look.y * .5, hl = look.z * .5;
-    float ridge = roof.x, lean = roof.w, pitch = ridge / hw / (1. + lean), over = ridge < .2 ? .12 : min(hw * .25, .45), hip = roof.y * min(hw, hl);
+    float ridge = roof.x, lean = roof.w, pitch = ridge / hw / (1. + lean), over = ridge < .2 ? .12 : min(hw * .25, .45), hipped = mod(roof.y, 2.), hip = hipped * min(hw, hl);
     vec3 p = position, q;
     vRow = floor(door.w) / 100.;
-    bool slope = part > .5 && part < 1.5 && lean * kind.y < .5 || part > 2.5 && roof.y > .5;
+    bool slope = part > .5 && part < 1.5 && lean * kind.y < .5 || part > 2.5 && hipped > .5;
     vDoor = vec4(door.yz, fract(door.w), part < .5 && abs(door.x - (kind.y > .5 ? step(p.x, 0.) : 2. + step(p.z, 0.))) < .5 ? 1. : 0.);
     if (!slope && abs(part - 2.) > .5) {
       q = vec3((p.x + lean * max(p.y - 1., 0.)) * hw, min(p.y, 1.) * wall + max(p.y - 1., 0.) * ridge, p.z * hl);
@@ -46,11 +48,11 @@ const vertex = `
       // Ground at both ends of this wall and the height of its eaves.
       vFoot = kind.y < .5 ? vec3(footing(0., sz), footing(1., sz), wall) : vec3(footing(sx, 0.), footing(sx, 1.), wall);
     } else if (slope) {
-      q = p.y < 1.5 ? vec3(p.x * (hw + over), wall - over * pitch + .15, p.z * (hl + over)) : vec3(lean * (hw + over), wall + ridge + lean * over * pitch + .15, p.z * (hl + over * (1. - roof.y) - hip));
+      q = p.y < 1.5 ? vec3(p.x * (hw + over), wall - over * pitch + .15, p.z * (hl + over)) : vec3(lean * (hw + over), wall + ridge + lean * over * pitch + .15, p.z * (hl + over * (1. - hipped) - hip));
       vFace = part > 2.5 ? vec2(q.x, (hl - abs(q.z)) * sqrt(1. + pitch * pitch)) : vec2(q.z, abs(q.x - lean * hw) * sqrt(1. + pitch * pitch));
       vSpan = hl;
     } else {
-      float has = step(3.5, hl) * step(type, .5) * step(.8, ridge) * (1. - lean);
+      float has = step(3.5, hl) * step(type, .5) * step(.8, ridge) * (1. - lean) * step(roof.y, 1.5);
       q = vec3(hw * .25 + p.x * .3, wall + p.y * (ridge + .7) * has, hl * .35 + p.z * .42);
       vFace = q.xy; vSpan = 1.;
     }
@@ -67,7 +69,7 @@ const fragment = `
   void main(){
     vec3 n = normalize(cross(dFdx(vRel), dFdy(vRel)));
     vec4 g = texture2D(grain, vFace / 7. + vSeed);
-    float barn = step(.5, vType) * step(vType, 1.5), shed = step(3.5, vType), block = step(1.5, vType) * step(vType, 2.5), church = step(2.5, vType) * step(vType, 3.5);
+    float barn = step(.5, vType) * step(vType, 1.5), shed = step(3.5, vType) * step(vType, 4.5), stack = step(4.5, vType), block = step(1.5, vType) * step(vType, 2.5), church = step(2.5, vType) * step(vType, 3.5);
     // Pixel size in metres, taken before the pattern repeats.
     vec2 px = fwidth(vFace);
     bool roof = abs(vPart - 1.) < .5;
@@ -88,7 +90,7 @@ const fragment = `
       vec3 brick = vec3(.23, .075, .042) * (.7 + .5 * g.r + .35 * (hash(floor(course)) - .5) * exp(-w0.x * 2.));
       brick = mix(brick, vec3(.3, .27, .23), .7 * max(band(fract(course.x) - .5, -.46, 0.), max(0., 1. - w0.y * 1.6) * step(.43, abs(fract(course.y) - .5))));
       vec3 planks = mix(vec3(.12, .08, .05), vec3(.2, .15, .1), g.r) * (.7 + .5 * g.b) * (1. - .45 * band(fract(vFace.x / .16) - .5, .06, px.x / .16));
-      float red = max(church, step(vSeed, barn * .62 + (1. - barn - block - shed) * .2)), wooden = step(.62, vSeed) * shed;
+      float red = max(max(church, stack), step(vSeed, barn * .62 + (1. - barn - block - shed) * .2)), wooden = step(.62, vSeed) * shed;
       base = mix(mix(plaster * (.8 + .3 * g.r), brick, red), planks, wooden);
       // Windows in rows counted down from the eaves; a plinth below the last row.
       float below = vFace.y, count = floor((vSpan * 2. - .8) / 2.3 + .004), rows = vRow, high = church > .5 ? rows * .36 : min(1., rows / 2.6);
@@ -136,9 +138,13 @@ export async function createBuildings(scene, terrain, uniforms, road, base = 'da
     if (!lists.has(key)) lists.set(key, []);
     lists.get(key).push(k);
   }
+  // The parts of one building have the same walls.
+  const first = new Int32Array(count);
+  for (let k = 1; k < count; k++) first[k] = col(7, k) & 128 ? first[k - 1] : k;
   // The same houses by squares of 40 m, each in every square it reaches with a gap of up to 14 m.
   const CELL = 40, cells = new Map(), cell = (i, j) => i * 4096 + j;
   for (let k = 0; k < count; k++) {
+    if ((col(7, k) & 7) === STACK) continue;
     const x = col(0, k) / 10, n = col(1, k) / 10, r = Math.hypot(col(2, k), col(3, k)) / 20 + 20;
     for (let i = Math.floor((x - r) / CELL); i <= (x + r) / CELL; i++) for (let j = Math.floor((n - r) / CELL); j <= (n + r) / CELL; j++) {
       const list = cells.get(cell(i, j));
@@ -156,7 +162,7 @@ export async function createBuildings(scene, terrain, uniforms, road, base = 'da
     // The eaves stay above the uphill side; only very wide plans on steep slopes are cut into the hill.
     const high = Math.min(low + 9, Math.max(...corners) + bulge);
     const code = col(7, k), type = code & 7, eaves = Math.max(col(5, k) / 10, high + 1.9), h = eaves - high, floors = type === 3 ? 1 : Math.max(1, Math.round(h / 2.9));
-    return {k, x, n, w, l, turn, c, s, corners, bulge, low, high, base: low - .5, eaves, rise: col(6, k) / 10, hip: code >> 3 === 1, lean: code >> 3 === 2, type, colour: col(8, k), seed: (k * .618034) % 1 * .998, floors, storey: h / floors};
+    return {k, x, n, w, l, turn, c, s, corners, bulge, low, high, base: low - .5, eaves, rise: col(6, k) / 10, hip: (code >> 3 & 7) === 1, lean: (code >> 3 & 7) === 2, bare: code & 64, type, colour: col(8, k), seed: (first[k] * .618034) % 1 * .998, floors, storey: h / floors};
   }
   // Metres of the house (across, along) to the map, and the columns of windows of a wall `span` long.
   const spread = (p, u, v) => [p.x + u * p.c - v * p.s, p.n + u * p.s + v * p.c];
@@ -185,12 +191,12 @@ export async function createBuildings(scene, terrain, uniforms, road, base = 'da
     fill(i, j) {
       const list = lists.get(`${i}_${j}`) || [], [slot, look, more, door, roof] = [0, 0, 0, 0, 0].map(() => new Float32Array(list.length * 4));
       list.forEach((k, m) => {
-        const {x, n, w, l, turn, corners, bulge, base, eaves, rise, hip, lean, colour, type, seed, floors, storey} = plan(k), d = doorOf(k);
+        const {x, n, w, l, turn, corners, bulge, base, eaves, rise, hip, lean, bare, colour, type, seed, floors, storey} = plan(k), d = doorOf(k);
         slot.set([x, base, -n, eaves - base], m * 4);
         more.set(corners.map(q => q + bulge - base), m * 4);
         look.set([turn, w, l, 8 * floors + type + seed], m * 4);
         door.set(d ? [d.side, d.f, eaves - d.y, d.half + Math.round(storey * 100)] : [-1, 0, 0, Math.round(storey * 100)], m * 4);
-        roof.set([rise, hip, colour, lean], m * 4);
+        roof.set([rise, hip + (bare ? 2 : 0), colour, lean], m * 4);
       });
       return {slot, look, more, door, roof, count: list.length};
     }});

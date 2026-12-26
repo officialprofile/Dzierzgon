@@ -78,6 +78,8 @@ const fragmentShader = `
     if (road > .01) {
       // Red asphalt, green paving stones, both gravel; with blue: concrete slabs and tracks of bare earth.
       float loose = min(way.r, way.g) / road, hard = max(way.r - way.g, 0.) / road, stones = max(way.g - way.r, 0.) / road, blue = min(1., way.b / road);
+      // Where asphalt meets stones the two colours blend into half of each: that is no gravel.
+      loose *= 1. - smoothstep(.2, .05, abs(way.r + way.g - 1.)) * step(way.b, .1) * smoothstep(150., 60., d);
       vec3 grit = vec3(.24, .205, .155) * (.45 + .4 * fine.b + .5 * close.a), earth = vec3(.17, .13, .088) * (.5 + .4 * fine.b + .5 * close.b);
       vec3 top = grit;
       if (blue < .5) top = mix(mix(vec3(.2, .188, .17) * (.75 + .3 * fine.b + .3 * close.b) * (1. - .45 * (d < 60. && stones > .5 ? joint(vRel.xz, d) : 0.)), vec3(.085, .087, .09) * (.8 + .25 * mid.r + .25 * close.b), hard), grit, loose);

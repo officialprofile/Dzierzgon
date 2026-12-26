@@ -80,8 +80,9 @@ export function createGrowth(terrain, kinds, trees, {trail, stream}, now, flower
       const I = i * cells + u, J = j * cells + v, c = random(I + 2, J + 6), s = crop((I + random(I, J + 3)) * step, (J + random(J, I + 9)) * step, c);
       if (!s || s.plant !== plant) continue;
       const h = height(s.x, s.n);
-      if (trail(s.x, s.n) < .25 || water(s.x, s.n) > h + .5) continue;
-      put(o, s.x, h - .02, s.n, s.tall, s.turn, s.kind, wide * (far ? 1.9 : 1) * (.8 + .4 * c), c);
+      const card = wide * (far ? 1.9 : 1) * (.8 + .4 * c);
+      if (trail(s.x, s.n) < card / 2 || water(s.x, s.n) > h + .5) continue;
+      put(o, s.x, h - .02, s.n, s.tall, s.turn, s.kind, card, c);
     }
     return o;
   };
@@ -96,7 +97,7 @@ export function createGrowth(terrain, kinds, trees, {trail, stream}, now, flower
         if (kind >= WET || kind === yard || kind === pit || kind === sand || kind === built || field[kind]) continue;
         const s = state(kind), under = canopy(x, n) > 3;
         const tall = s.plant === 'grass' ? s.tall * (under ? .7 : 1) : kind === thicket || isWood(kind) ? .22 : 0;
-        if (!tall || (isWood(kind) ? c < .8 : under && c < .45) || trail(x, n) < .1 || stream(x, n) < .2) continue;
+        if (!tall || (isWood(kind) ? c < .8 : under && c < .45) || trail(x, n) < .2 || stream(x, n) < .2) continue;
         const h = height(x, n);
         if (water(x, n) > h) continue;
         const lx = -(height(x + 2, n) - height(x - 2, n)) / 4, lz = (height(x, n + 2) - height(x, n - 2)) / 4;
@@ -118,7 +119,7 @@ export function createGrowth(terrain, kinds, trees, {trail, stream}, now, flower
     const thick = noise(x + salt * 311, n, size) * .75 + noise(x, n + salt * 97, size / 4) * .25;
     if (random(I * 3 + salt, J) > smoothstep(thick, 1 - share - .12, 1 - share + .16)) return null;
     const e = habitat(x, n);
-    if (!s.at(e) || e.trail < .2 || stream(x, n) < .25 || water(x, n) > e.height) return null;
+    if (!s.at(e) || e.trail < .35 || stream(x, n) < .25 || water(x, n) > e.height) return null;
     return {x, n, y: e.height, size: .85 + .4 * random(I, J + salt), turn: a * Math.PI * 2, seed: b};
   }
   const blooms = {}, meadow = k => {

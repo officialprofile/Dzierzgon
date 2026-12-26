@@ -15,7 +15,7 @@ import {createNotice, whereabouts} from './notice.js';
 import {createWildlife, SPECIES} from './wildlife.js';
 import {bytes, lineDistance, sunDirection} from './geo.js';
 import {MONTHS} from './season.js';
-import {decode, distanceIndex} from './paths.js';
+import {areaIndex, decode, distanceIndex} from './paths.js';
 import {createPace} from './pace.js';
 import {createStreams, sunkIn} from './water.js';
 import {createPaving, createMarkings} from './paving.js';
@@ -66,15 +66,18 @@ async function start() {
   for (const t of trails) t.s = t.s.map(decode);
   for (const w of streams) { w.p = decode(w.p); w.w = w.w.map(v => v / 10); }
   for (const list of Object.values(roads.lines)) list.forEach((r, i) => { list[i] = {p: decode(r.slice(1)), w: [r[0] / 10, r[0] / 10]}; });
-  for (const list of Object.values(roads.areas)) list.forEach((a, i) => { list[i] = decode(a); });
+  for (const list of Object.values(roads.areas)) list.forEach((a, i) => { list[i] = a.map(decode); });
   const ways = streets.flatMap(({n, s}) => s.map(p => ({n, p: decode(p)})));
   const {gravel, dirt, slabs, paved, asphalt} = roads.lines, street = distanceIndex([...paved, ...asphalt], 20000);
   const loose = distanceIndex([...trails.flatMap(t => t.s.map(p => ({p, w: [1.4, 1.4]}))), ...gravel, ...dirt, ...slabs], 20000), trail = (x, n) => Math.min(loose(x, n), street(x, n));
+  // Nothing grows on roads and squares.
+  const {gravel: yards, ...hard} = roads.areas, firm = areaIndex(Object.values(hard).flat(), 20000, 24000), rough = areaIndex(yards, 20000, 24000);
+  const bare = (x, n) => Math.min(trail(x, n), firm(x, n), rough(x, n));
   const stream = distanceIndex(streams, 20000), wide = streams.filter(s => s.w[1] >= 2.5);
   const uniforms = Object.assign(sky.uniforms, shadingUniforms());
   const pave = createPaving(uniforms, [...asphalt, ...paved, ...slabs], roads.areas.paved || [], dirt);
   const terrain = await createTerrain(scene, uniforms, createLinePainter(trails, streams, roads)), horizon = await createHorizon(scene, terrain, uniforms);
-  const flora = createFlora(scene, terrain, uniforms, unpackTrees(forest), {trail, stream}, {loose: loose.data, street: street.data, stream: stream.data});
+  const flora = createFlora(scene, terrain, uniforms, unpackTrees(forest), {trail: bare, stream}, {loose: loose.data, street: street.data, squares: [firm.data, rough.data], stream: stream.data});
   const markings = createMarkings(scene, terrain, uniforms, asphalt);
   const running = createStreams(scene, terrain, uniforms, streams, flora.solid);
   const buildings = await createBuildings(scene, terrain, uniforms, trail);
@@ -90,9 +93,9 @@ async function start() {
     if (terrain.deck(x, n) > y) return 'rock';
     if (terrain.water(x, n) > y + .04) return frozen ? 'ice' : 'wade';
     if (stream(x, n) < 0 && !frozen) return uniforms.gone.value.y > .6 ? 'gravel' : 'wade';
-    if (street(x, n) < 0) return 'rock';
+    if (street(x, n) < 0 || firm(x, n) < 0) return 'rock';
     if (y > uniforms.snowLine.value) return 'snow';
-    if (trail(x, n) < .2) return 'gravel';
+    if (bare(x, n) < .2) return 'gravel';
     return ['yard', 'pit', 'sand'].includes(kind) ? 'gravel' : terrain.canopy(x, n) > 4 ? 'forest' : 'grass';
   };
   const controls = createControls(canvas, camera, scene, terrain, flora, buildings, bridges, uniforms, {
@@ -100,7 +103,7 @@ async function start() {
     onSplash: force => sound.splash(force),
     onStroke: (force, kick) => sound.stroke(force, kick, Math.random() * .3 - .15)
   });
-  const camp = createCamp(scene, terrain, flora, buildings, uniforms, controls.bodies.hiker, (x, n) => Math.min(stream(x, n), trail(x, n))), {push} = flora;
+  const camp = createCamp(scene, terrain, flora, buildings, uniforms, controls.bodies.hiker, (x, n) => Math.min(stream(x, n), bare(x, n))), {push} = flora;
   // Poles and towers, the fire and the tent stand in the way too.
   flora.push = (p, gap, trunks) => camp.push(landmarks.push(push(p, gap, trunks), gap), gap);
   const ui = createPlaces({places, rivers, streets: ways, trails, marks, terrain, camera, controls, gallery: createGallery($('gallery')),

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {unpackHeight, bilinear, lineDistance, sunDirection, hitTerrain} from '../src/geo.js';
-import {decode, distanceIndex, FAR} from '../src/paths.js';
+import {areaIndex, decode, distanceIndex, FAR} from '../src/paths.js';
+import {createGround, flood} from '../src/ground.js';
 import {WEATHER, createWeather, preset, localTime} from '../src/weather.js';
 import {MONTHS} from '../src/season.js';
 import {FLOWERS} from '../src/flowers.js';
@@ -118,6 +119,41 @@ test('coded lines and the distance to their edge', () => {
   assert.equal(gap(400, 400), FAR);
 });
 
+test('squares have holes, and two that overlap are one', () => {
+  const box = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d], [a, b]];
+  const at = areaIndex([[box(10, 10, 110, 90), box(40, 40, 60, 60).reverse()], [box(105, 10, 200, 90).reverse()]], 1000, 1000);
+  for (const [x, n, inside] of [[20, 20, true], [50, 50, false], [39, 50, true], [107, 50, true], [150, 80, true], [205, 50, false], [150, 95, false], [5, 5, false]]) assert.equal(at(x, n) < 0, inside, `${x} ${n}`);
+  assert.ok(Math.abs(at(9.2, 30) - .8) < 1e-9 && Math.abs(at(10.5, 30) + .5) < 1e-9 && at(600, 600) === FAR);
+});
+
+test('nothing grows on roads and squares', built, () => {
+  const meta = read('meta.json'), {lines, areas} = read('roads.json'), side = meta.chunk + 3, trees = unpackTrees(unpacked('trees.gz')), now = {month: 7};
+  const road = distanceIndex(Object.values(lines).flat().map(([w, ...p]) => ({p: decode(p), w: [w / 10, w / 10]})), 20000);
+  const rings = Object.values(areas).flat().map(a => a.map(decode)), square = areaIndex(rings, 20000, 24000), stream = () => 99;
+  const land = createGround(meta, {w: 2, h: 2, height: new Float32Array(4), kind: new Uint8Array(4), more: new Uint8Array(4)}), size = land.size, tiles = [[16, 12], [17, 20]];
+  // The plain way to ask whether a point lies in a square, for the squares around the tiles that are looked at.
+  const near = rings.filter(([p]) => tiles.some(([i, j]) => p.some(([x, n]) => Math.abs(x - (i + .5) * size) < size && Math.abs(n - (j + .5) * size) < size)));
+  const within = (x, n) => near.some(a => a.reduce((odd, p) => p.reduce((o, [u, v], i) => { const [s, t] = p[(i || p.length) - 1]; return v > n !== t > n && x < (s - u) * (n - v) / (t - v) + u ? !o : o; }, odd), false));
+  for (const [i, j] of tiles) {
+    const height = unpackHeight(unpacked(`tiles/${i}_${j}.h.gz`), side), c = new Uint8Array(unpacked(`tiles/${i}_${j}.c.gz`)), kind = c.slice(0, side * side);
+    land.add(i, j, {x: i * size, n: j * size, height, kind, more: c.slice(side * side), level: flood(height, kind, side)});
+  }
+  const {patches} = createGrowth(land, meta.kinds, trees, {trail: (x, n) => Math.min(road(x, n), square(x, n)), stream}, now, FLOWERS);
+  let plants = 0, checked = 0;
+  for (now.month of [5, 7, 10]) for (const [name, {size: s, fill}] of Object.entries(patches)) {
+    if (/Far$|Middle$|^forest$|^woods$/.test(name)) continue;
+    for (const [i, j] of tiles) for (let v = j * size / s; v < (j + 1) * size / s; v++) for (let u = i * size / s; u < (i + 1) * size / s; u++) {
+      const {slot, count} = fill(u, v);
+      for (let k = 0; k < count; k++, plants++) {
+        const x = slot[k * 4], n = -slot[k * 4 + 2];
+        assert.ok(road(x, n) > -.02, `${name} on a road at ${x} ${n}`);
+        if (square(x, n) < 1 && checked++ % 499 === 0) assert.ok(square(x, n) > -.3 && (square(x, n) > -.02 || /Close$/.test(name)) && within(x, n) === square(x, n) < 0, `${name} on a square at ${x} ${n}`);
+      }
+    }
+  }
+  assert.ok(plants > 1e5);
+});
+
 test('the weather drifts without jumps and stands still when paused', () => {
   const w = createWeather('sun');
   let before = {...w.now};
@@ -180,8 +216,9 @@ test('the name of a place comes once, after a short stay, and again only after a
 
 test('houses have the roofs that were measured', built, () => {
   const a = new Int32Array(unpacked('buildings.gz')), count = a.length / 9, col = (c, k) => a[c * count + k], all = Array.from({length: count}, (_, k) => k);
-  assert.ok(count > 7000 && all.every(k => col(2, k) >= 15 && col(3, k) >= 15 && col(5, k) > 0 && col(6, k) >= 0 && col(7, k) >> 3 < 3));
-  assert.ok(all.filter(k => col(6, k)).length > .7 * count, 'most of them are pitched');
+  assert.ok(count > 7000 && all.every(k => col(2, k) >= 5 && col(3, k) >= 5 && col(5, k) > 0 && col(6, k) >= 0 && (col(7, k) >> 3 & 7) < 3));
+  const roofs = all.filter(k => (col(7, k) & 7) !== 5);
+  assert.ok(count > roofs.length && roofs.filter(k => col(6, k)).length > .7 * roofs.length, 'chimneys, and most roofs are pitched');
   // The tower of the church of the Holy Trinity rises 30 m over the street.
   const tower = all.filter(k => (col(7, k) & 7) === 3 && Math.hypot(col(0, k) / 10 - 10636, col(1, k) / 10 - 8480) < 5).map(k => (col(5, k) + col(6, k)) / 10);
   assert.ok(Math.max(...tower) > 55, `${tower}`);

@@ -29,7 +29,7 @@ export const PAVING = `
   }
   `;
 
-// streets, tracks: [{p: points, w: [width, width]}], squares: outlines.
+// streets, tracks: [{p: points, w: [width, width]}], squares: [[outline, holes...]].
 export function createPaving(uniforms, streets, squares, tracks) {
   const buckets = new Map();
   const add = (a, b, run, half, kind) => {
@@ -51,7 +51,7 @@ export function createPaving(uniforms, streets, squares, tracks) {
     }
   }
   // Squares are paved along their longest side.
-  for (const p of squares) {
+  for (const [p] of squares) {
     let k = 1;
     for (let i = 2; i < p.length; i++) if (length(p[i - 1], p[i]) > length(p[k - 1], p[k])) k = i;
     add(p[k - 1], p[k], 0, 0, 0);

@@ -94,8 +94,8 @@ def rows(fields):
     return out
 
 
-def cover():
-    """The two planes, with water still missing, and the declared fields [(geometry, kind)]."""
+def cover(houses):
+    """The two planes, with water still missing, and the declared fields [(geometry, kind)]. houses: plans of all buildings."""
     crops = [(g, crop(a['roslina'])) for g, a in geo.features('crops') if g.Area() > 60]
     fields = [g for g, k in crops if k in FIELDS]
     turn = rows(fields)
@@ -116,6 +116,6 @@ def cover():
     # Strips of arable land that nobody has declared are edges, ditches and headlands.
     bare = kind == K['arable']
     kind[bare & ~ndimage.binary_opening(bare, np.ones((3, 3)))] = K['rough']
-    kind[c.burn([(g, 1) for g, _ in geo.bdot('BUBD_A')]) > 0] = K['built']
+    kind[c.burn([(g, 1) for g in houses]) > 0] = K['built']
     more[~np.isin(kind, FIELDS)] = 0
     return kind, more, crops

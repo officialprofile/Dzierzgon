@@ -37,9 +37,11 @@ Miesiąc zmienia pola: rzepak kwitnie w maju, zboża dojrzewają w lipcu, w sier
 
 | Co | Źródło | Stan |
 | --- | --- | --- |
-| Teren i wysokości drzew oraz budynków | GUGiK, numeryczny model terenu i pokrycia terenu, siatka 1 m, błąd wysokości 0,15 m | 2022, na obrzeżach 2019 |
-| Barwy ziemi, dachów i łąk, kierunek rzędów na polach | GUGiK, ortofotomapa | 2025 |
+| Teren i wysokości drzew | GUGiK, numeryczny model terenu i pokrycia terenu, siatka 1 m, błąd wysokości 0,15 m | 2022, na obrzeżach 2019 |
+| Dachy, kominy, krawędzie jezdni, chodniki, place | GUGiK, punkty skaningu laserowego (na dachu około 8 na metr kwadratowy) | 2022 |
+| Barwy ziemi, dachów i łąk, chodniki i place, kierunek rzędów na polach | GUGiK, ortofotomapa; w gminie piksel 25 cm, także w podczerwieni | 2025 |
 | Budynki, drogi, wody, lasy, wiatraki, linie energetyczne, liczba mieszkańców, granica gminy | GUGiK, BDOT10k i PRG | 2026 |
+| Szopy, garaże i nowe domy, których nie ma w BDOT10k | GUGiK, ewidencja gruntów i budynków (EGiB) | 2026 |
 | Uprawy na polach | ARiMR, deklaracje rolników | 2026 |
 | Gatunki i wiek drzew w lasach państwowych | Bank Danych o Lasach | 2026 |
 | Nazwy, szlaki, zabytki, numery domów | © autorzy OpenStreetMap (ODbL) | 2026 |
@@ -54,7 +56,10 @@ Głosy zwierząt i szum wody: nagrania z Freesound, iNaturalist, xeno-canto i Wi
 
 - Każde drzewo stoi tam, gdzie widział je skaner, i ma zmierzoną wysokość. Drzewa ścięte po 2022 roku nadal więc stoją, a posadzonych później nie ma.
 - Gatunek drzewa jest znany w lasach państwowych i dla pomników przyrody. Poza nimi wynika z rodzaju miejsca: na mokradłach olsza i wierzba, przy drogach głównie lipa, klon i jesion.
-- Bryła budynku i kształt dachu są dopasowane do pomiaru z 2022 roku (połowa dachów zgadza się z nim co do 0,1 m, 90% co do 0,3 m). Nowsze budynki mają wysokość wyliczoną z liczby kondygnacji. Okna, drzwi i barwy ścian są wymyślone.
+- Bryła budynku, dach, lukarny i kominy są dopasowane do punktów skaningu z 2022 roku (88% punktów ma w aplikacji swój dach; połowa z nich leży najwyżej 0,06 m od niego, trzy czwarte najwyżej 0,13 m). Nowsze budynki mają wysokość wyliczoną z liczby kondygnacji. Okna, drzwi i barwy ścian są wymyślone.
+- Szopy, których nie ma w żadnym rejestrze, pochodzą z samego skaningu. Rozebrane po 2022 roku mogą więc nadal stać.
+- Chodniki, parkingi i podwórza rozpoznaje program: po tym, jak podłoże odbija laser i czy jest zielone na zdjęciu. Podział na kostkę i żwir jest przybliżony, a gołą ziemię pod drzewami i w ogrodach program czasem bierze za utwardzoną.
+- Pień, który według pomiaru wypadał na jezdni, stoi na jej skraju.
 - Deklaracja mówi, co rośnie na polu w 2026 roku. Pola bez deklaracji wyglądają jak pszenica, a karta miejsca nazywa je gruntem ornym.
 - Przebieg linii energetycznych pochodzi z BDOT10k. Słupy między załamaniami linii stoją tam, gdzie skaner widział wysoki przedmiot, a bez takiego śladu w typowych odstępach.
 - Głębokości jezior nie są zmierzone; dno opada wraz z odległością od brzegu, najwyżej do 6 m.

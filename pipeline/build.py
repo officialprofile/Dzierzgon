@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from scipy import ndimage
 from config import OUT, CELL, CHUNK, COARSE, NX, NY, W, H, X0, Y0, LIFT
-import buildings, geo, horizon, land, marks, places, rasters, trees, waters, ways
+import buildings, geo, horizon, land, marks, places, rasters, streets, trees, waters, ways
 
 
 def dump(name, data):
@@ -61,11 +61,11 @@ def tile(job):
             f.write(data)
 
 
-def shade(high, over):
+def shade(high, over, houses):
     """Heights of trees and houses above the ground, one value for 5 x 5 m in steps of 20 cm: they throw the shadows."""
     c = land.Canvas(1)
     c.shape, c.transform = high.shape, (0, 1, 0, 0, 0, 1)
-    house = c.burn([(g, 1) for g, _ in geo.bdot('BUBD_A')]) > 0
+    house = c.burn([(g, 1) for g in houses]) > 0
     a = ndimage.uniform_filter(np.where(house, np.nan_to_num(over), high), 3)
     rows, columns = a.shape[0] // 5, a.shape[1] // 5
     a = a[:rows * 5, :columns * 5].reshape(rows, 5, columns, 5).max((1, 3))
@@ -95,15 +95,21 @@ def main():
     ground, surface = filled(rasters.read('nmt')), rasters.read('nmpt')
     print('ground', ground.shape, float(ground.min()), float(ground.max()), flush=True)
     height = nodes(ground)
-    kind, more, crops = land.cover()
+    houses = buildings.plans(buildings.buildings())
+    kind, more, crops = land.cover(houses)
     bare = height.copy()
     height, kind = waters.lakes(height, kind)
     lines, height, away = waters.streams(ground, height, kind)
     print('streams', len(lines), flush=True)
     wet = np.minimum(away, ndimage.distance_transform_edt(kind < land.WATER) * CELL)
     # high: the trees above each square metre, for the floor of the woods, for shadows and for the sounds.
-    high, wood = trees.trees(ground, surface, kind, wet)
-    trees.write(*wood)
+    high, (x, y, h, r, species) = trees.trees(ground, surface, kind, wet, houses)
+    np.save(os.path.join(rasters.SHAPES, 'ground.npy'), kind)
+    flat = streets.fitted(ways.lines(), [geo.points(g) for g, _ in geo.bdot('BUIN_L')])
+    x, y, stay = streets.clear(flat, x, y, h, r)
+    x, y, h, r, species = (a[stay] for a in (x, y, h, r, species))
+    squares, stay = streets.areas(flat, houses, x, y, h)
+    trees.write(*(a[stay] for a in (x, y, h, r, species)))
     crown = ndimage.uniform_filter(ndimage.maximum_filter(high, 3), 3)
     j, i = (np.minimum((np.arange(n) * CELL).astype(int), top - 1) for n, top in ((H, high.shape[0]), (W, high.shape[1])))
     crown = crown[np.ix_(j, i)]
@@ -111,11 +117,11 @@ def main():
     kind[np.isin(kind, land.FIELDS) & (crown > 3)] = land.K['rough']
     keep = np.isin(kind, land.FIELDS) | (kind >= land.WATER)
     more = np.where(keep, more, np.where(kind == land.K['built'], 0, np.clip(np.round(crown), 0, 60))).astype(np.uint8)
-    shade(high, surface - ground)
+    shade(high, surface - ground, houses)
     write_tiles(height, kind, more)
     at = sampler(height, CELL, 0)
     dump('streams.json', lines)
-    roads, flat = ways.roads()
+    roads = ways.roads(flat, squares)
     roads['bridges'] = ways.bridges(sampler(bare, CELL, 0))
     dump('roads.json', roads)
     dump('trails.json', ways.trails())
@@ -125,7 +131,6 @@ def main():
     top = sampler(np.where(np.isfinite(surface), surface, ground))
     dump('marks.json', marks.marks(at, top, [f[3] for f in flat]))
     dump('wires.json', marks.wires(top, sampler(ground)))
-    buildings.buildings()
     dump('meta.json', {'cell': CELL, 'chunk': CHUNK, 'nx': NX, 'ny': NY, 'coarse': COARSE, 'x0': X0, 'y0': Y0, 'lift': LIFT, 'kinds': land.KINDS, 'species': trees.SPECIES,
                        'border': places.border(ways.coded, ways.simplify),
                        'min': float(height.min()), 'max': float(height.max()), 'horizon': horizon.horizon(bare)})

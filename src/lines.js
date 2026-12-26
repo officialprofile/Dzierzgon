@@ -60,13 +60,13 @@ export function createMarkers(scene, terrain, trails, street) {
 // Streams and roads share one texture: blue is water, red asphalt, green paving, red with green gravel, red with blue concrete slabs, all three bare earth.
 const GROUND = {dirt: '#fff', gravel: '#ff0', slabs: '#f0f', paved: '#0f0', asphalt: '#f00'}, TRAILS = 1024;
 
-// roads: {lines: {kind: [{p, w}]}, areas: {kind: [points]}}
+// roads: {lines: {kind: [{p, w}]}, areas: {kind: [[outline, holes...]]}}
 export function createLinePainter(trails, streams, roads) {
   const bounds = points => points.reduce((b, [x, n]) =>
     [Math.min(b[0], x), Math.min(b[1], n), Math.max(b[2], x), Math.max(b[3], n)], [1e9, 1e9, -1e9, -1e9]);
   const trailSegs = trails.flatMap(t => t.s.map(p => ({p, c: PAINT[t.c] || '#8a5a2b', b: bounds(p)})));
   const waySegs = [...streams.map(s => ({p: s.p, w: (s.w[0] + s.w[1]) / 2 + 1, c: '#00f', b: bounds(s.p)})),
-    ...Object.entries(GROUND).flatMap(([kind, c]) => [...(roads.areas[kind] || []).map(p => ({p, c, fill: true, b: bounds(p)})), ...roads.lines[kind].map(r => ({p: r.p, w: r.w[0], c, b: bounds(r.p)}))])];
+    ...Object.entries(GROUND).flatMap(([kind, c]) => [...(roads.areas[kind] || []).map(rings => ({rings, c, b: bounds(rings[0])})), ...roads.lines[kind].map(r => ({p: r.p, w: r.w[0], c, b: bounds(r.p)}))])];
 
   return (x0, n0, width, depth, pixels) => {
     const touching = list => list.filter(s => s.b[0] < x0 + width + 20 && s.b[2] > x0 - 20
@@ -84,8 +84,8 @@ export function createLinePainter(trails, streams, roads) {
           g.strokeStyle = colour || s.c;
           if (s.w) g.lineWidth = Math.max(.8, s.w * scale);
           g.beginPath();
-          s.p.forEach(([x, n], i) => g[i ? 'lineTo' : 'moveTo']((x - x0) * scale, rows - (n - n0) * scale));
-          if (s.fill) { g.fillStyle = s.c; g.fill(); } else g.stroke();
+          for (const p of s.rings || [s.p]) p.forEach(([x, n], i) => g[i ? 'lineTo' : 'moveTo']((x - x0) * scale, rows - (n - n0) * scale));
+          if (s.rings) { g.fillStyle = s.c; g.fill('evenodd'); } else g.stroke();
         }
       }
       const texture = new T.CanvasTexture(canvas);

@@ -41,7 +41,7 @@ def spread(grid, shape):
     return grid[np.ix_(j, i)]
 
 
-def canopy(ground, surface, kind):
+def canopy(ground, surface, kind, houses):
     """Height above the ground at 1 m, without houses, masts, wires and wind turbines."""
     high = np.nan_to_num(surface - ground, nan=0)
     # Two sheets east of the commune have no surface model: woods of a likely height stand there.
@@ -52,7 +52,7 @@ def canopy(ground, surface, kind):
     c = Canvas(1)
     c.transform, shape = (0, 1, 0, 0, 0, 1), high.shape
     c.shape = shape
-    away = [(g.Buffer(1.6), 1) for name in ('BUBD_A', 'BUZT_A', 'BUIT_A') for g, _ in geo.bdot(name)]
+    away = [(g.Buffer(1.6), 1) for g in houses + [g for name in ('BUBD_A', 'BUZT_A', 'BUIT_A') for g, _ in geo.bdot(name)]]
     away += [(g.Buffer({'turbina wiatrowa': 14}.get(a['RODZAJ'], 5)), 1) for g, a in geo.bdot('BUWT_P')] + [(g.Buffer(4), 1) for g, _ in geo.bdot('BUZT_P')]
     high[c.burn(away) > 0] = 0
     # Blades of the turbines hang in the air over open fields.
@@ -77,9 +77,9 @@ def tops(high, broad):
     return np.nonzero(found)
 
 
-def trees(ground, surface, kind, wet):
+def trees(ground, surface, kind, wet, houses):
     """Columns x, y (metres), height, radius of the crown, species. wet: metres to the nearest water."""
-    high = canopy(ground, surface, kind)
+    high = canopy(ground, surface, kind, houses)
     at = lambda grid, x, y: grid[np.clip(np.round(y / CELL).astype(int), 0, H - 1), np.clip(np.round(x / CELL).astype(int), 0, W - 1)]
     row, column = tops(high, ~spread(np.isin(kind, [K['conifer'], K['mixed']]), high.shape))
     x, y, h = column + .5, row + .5, high[row, column]

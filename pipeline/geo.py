@@ -1,5 +1,5 @@
 """Shapes from the official databases and from OpenStreetMap, in metres from the grid origin."""
-import json, os
+import glob, json, os, re
 from osgeo import ogr, osr
 from config import RAW, COUNTIES, X0, Y0, W, H, CELL
 
@@ -44,6 +44,27 @@ def bdot(name):
             if f.GetGeometryRef() is not None and a.get('LOKALNYID') not in seen:
                 seen.add(a.get('LOKALNYID'))
                 out.append((shifted(f.GetGeometryRef().GetLinearGeometry()), a))
+    return out
+
+
+def register():
+    """Buildings of the land register (EGiB) that the topographic database does not have: mostly sheds and garages, and new houses."""
+    known, out, seen = {}, [], set()
+    squares = lambda g: [(i, j) for x0, x1, y0, y1 in [g.GetEnvelope()] for i in range(int(x0 // 50), int(x1 // 50) + 1) for j in range(int(y0 // 50), int(y1 // 50) + 1)]
+    for g, _ in bdot('BUBD_A'):
+        for q in squares(g):
+            known.setdefault(q, []).append(g)
+    for path in sorted(glob.glob(os.path.join(RAW, 'egib', '*.xml'))):
+        for part in open(path).read().split('<wfs:member>')[1:]:
+            a, ring = dict(re.findall(r'<ms:(\w+)>([^<]*)</ms:\1>', part)), re.search(r'<gml:posList[^>]*>([^<]*)', part)
+            if not ring or a['ID_BUDYNKU'] in seen:
+                continue
+            seen.add(a['ID_BUDYNKU'])
+            v = [float(c) for c in ring[1].split()]
+            g = shifted(ogr.CreateGeometryFromWkt('POLYGON((' + ','.join(f'{x} {y}' for y, x in zip(v[::2], v[1::2])) + '))'))
+            g = g if g.IsValid() else g.Buffer(0)
+            if not any(g.Intersects(o) and g.Intersection(o).Area() > 1 for o in {id(o): o for q in squares(g) for o in known.get(q, [])}.values()):
+                out.append((g, a))
     return out
 
 
