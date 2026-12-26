@@ -124,28 +124,34 @@ const farFragment = `
   }`;
 
 // ---- crops; look: turn, kind, width in metres, seed ----
-const cropVertex = `
-  uniform float wind; uniform vec3 stalk[KINDS], tip[KINDS];
-  varying vec3 vWorld, vStalk, vTip; varying vec2 vUv; varying float vSeed, vLit;
+const cropVertex = `${SWARD}
+  uniform float wind; uniform vec3 stalk[KINDS], tip[KINDS], above[KINDS];
+  varying vec3 vWorld, vStalk, vTip, vField; varying vec2 vUv; varying float vSeed, vLit, vOver;
   void main(){
     int k = int(look.y + .5); float snow = smoothstep(snowLine - 60., snowLine + 100., slot.y), size = slot.w * presence() * (1. - snow * step(slot.w, .5));
-    vec3 p = turned(position * vec3(look.z, 1., look.z)); p.y *= size;
+    // From high above only the edges of the cards are seen: there they take the colour of the ground in terrain.js,
+    // and they are narrower, so that they do not cover the wheel tracks.
+    vOver = smoothstep(3., 12., cameraPosition.y - slot.y); float broad = look.z * (1. - .7 * vOver);
+    vec3 p = turned(position * vec3(broad, 1., broad)); p.y *= size;
     vWorld = slot.xyz + p;
     // Waves of wind run over the field.
     float wave = sin(time * 1.3 - slot.x * .11 + slot.z * .05 + 2. * texture2D(grain, slot.xz / 90. - time * .01).r);
     vWorld.xz += uv.y * uv.y * size * .11 * wind * vec2(wave + .5 * wind, wave * .4 + .3 * cos(time * 2.1 + slot.z * .7));
     vUv = uv; vSeed = look.w; vLit = sunlit(slot.xyz) * overhung(slot.xyz + vec3(0., 1., 0.)); vStalk = stalk[k]; vTip = tip[k];
+    vec2 one = vec2(1., 0.);
+    vField = above[k] * (.45 + .3 * loose(grain, slot.xz, one, one.yx, 610., 0.).r + .4 * loose(grain, slot.xz, one, one.yx, 47., .13).r + .4 * loose(grain, slot.xz, one, one.yx, 6.1, .29).b);
     gl_Position = project(vWorld);
   }`;
 const cropFragment = `
   ${CUT}
-  varying vec3 vWorld, vStalk, vTip; varying float vSeed, vLit;
+  varying vec3 vWorld, vStalk, vTip, vField; varying float vSeed, vLit, vOver;
   void main(){
     lens();
     vec4 c = cut();
     vec3 base = mix(vStalk * mix(.55, 1.2, vUv.y), vTip, c.g) * (.35 + .85 * c.r) * (.85 + .3 * vSeed);
     float through = pow(max(dot(normalize(vRel), sunDir), 0.), 3.) * .5 * vUv.y;
     vec3 color = base * (sunColor * (max(sunDir.y, 0.) * .85 + .12 + through) * vLit * mix(.45, 1.05, vUv.y) * uncovered(vRel) + ambient() * mix(.5, .95, vUv.y));
+    color = mix(color, vField * (sunColor * max(sunDir.y, 0.) * vLit * uncovered(vRel) + ambient()), vOver * .96);
     gl_FragColor = vec4(air(color, vWorld), c.a);
     #include <colorspace_fragment>
   }`;
@@ -190,7 +196,7 @@ export function createFlora(scene, terrain, uniforms, trees, {trail, stream}, ro
   const table = read => ({value: SPECIES.map(s => read(TREES[s], SHAPES[TREES[s].shape]))}), colour = c => new T.Vector3(...c);
   const shared = {...uniforms, reach: {value: 1}, form: table((t, s) => new T.Vector4(...s.base)), round_: table((t, s) => new T.Vector2(...s.round)),
     leafColour: table(t => colour(t.leaf)), barkColour: table(t => colour(t.bark)), keeps: table(t => t.keeps ? 1 : 0),
-    stalk: {value: kinds.map(() => new T.Vector3())}, tip: {value: kinds.map(() => new T.Vector3())}};
+    stalk: {value: kinds.map(() => new T.Vector3())}, tip: {value: kinds.map(() => new T.Vector3())}, above: {value: kinds.map(() => new T.Vector3())}};
   // The same places are known here, where things stand in the way, and to the worker that plants.
   const growth = createGrowth(terrain, kinds, trees, {trail, stream}, now, FLOWERS), nursery = createNursery(terrain, trees, roads, now);
   const patches = (name, levels, margin) => createPatches(scene, terrain, {size: growth.patches[name].size, name, nursery, levels, margin});
@@ -235,6 +241,7 @@ export function createFlora(scene, terrain, uniforms, trees, {trail, stream}, ro
         const s = look(kind, month), tip = TIPS[s.plant] || s.colour.map(v => v * 1.12);
         shared.stalk.value[k].set(...(BLOOMING.includes(s.plant) ? [.06, .115, .03] : s.colour));
         shared.tip.value[k].set(...tip);
+        shared.above.value[k].set(...s.colour);
       });
       const plants = new Set(kinds.map(kind => look(kind, month).plant));
       for (const l of lawn) l.clear();
