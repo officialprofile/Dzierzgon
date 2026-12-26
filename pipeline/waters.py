@@ -10,7 +10,42 @@ import geo
 
 DEPTH = .12 * np.arange(32) ** 1.35                      # metres for each depth code (src/ground.js has the same line)
 FINE = .5
+# The two weirs of the Dzierzgoń with a real fall, read off the scan, in metres from the grid origin. crest: from the left bank to the right;
+# fall: the water on its way down as (metres past the crest, height); walls: the tops of those on both sides in the same way;
+# white: metres of foam below the fall.
+WEIRS = [
+    {'crest': [(10309.1, 8475.4), (10309.1, 8466.9)], 'fall': [(0, 22.3), (.6, 22.05), (1.1, 21.65), (1.6, 21.2), (2.1, 20.8), (2.6, 20.4), (2.9, 20.15)],
+     'walls': [(-2.7, 24.4), (-1.2, 24.0), (0, 23.7), (1, 23.1), (2, 22.4), (3, 21.75), (4, 21.45), (10, 21.45)], 'white': 6},
+    {'crest': [(11048.6, 8575.1), (11044.4, 8569.3)], 'fall': [(0, 17.45), (.2, 17.1), (.4, 16.8), (2.3, 16.75), (2.6, 16.5), (3, 16.25)], 'walls': [], 'white': 10}]
 LOW = 8.0 + LIFT                                                # ditches hold water all year only in the fens of the Vistula delta
+
+
+def past(weir, d, s):
+    """The point d metres below the crest of a weir and s metres from its left end."""
+    (ax, ay), (bx, by) = weir['crest']
+    l = np.hypot(bx - ax, by - ay)
+    u, v = (bx - ax) / l, (by - ay) / l
+    return ax + u * s - v * d, ay + v * s + u * d
+
+
+def corridor(weir, d0, d1, side):
+    """The river at a weir from d0 to d1 metres past the crest and `side` metres beyond the banks."""
+    w = np.hypot(*np.subtract(*weir['crest']))
+    ring = [past(weir, d, s) for d, s in ((d0, -side), (d1, -side), (d1, w + side), (d0, w + side), (d0, -side))]
+    return ogr.CreateGeometryFromWkt('POLYGON((' + ','.join(f'{x} {y}' for x, y in ring) + '))')
+
+
+def surfaces():
+    """All lakes and wide rivers; a river is cut at the crest of a weir, for each part has a level of its own."""
+    cuts = [corridor(w, -.01, .01, 4) for w in WEIRS]
+    for g, a in geo.bdot('PTWP_A'):
+        grid = g.GetSpatialReference()
+        for c in cuts:
+            if g.Intersects(c):
+                g = g.Difference(c)
+        for p in geo.polygons(g):
+            p.AssignSpatialReference(grid)
+            yield p, a['RODZAJ'] == 'woda płynąca'
 
 
 def lakes(height, kind):
@@ -20,7 +55,7 @@ def lakes(height, kind):
     the water level on the mapped shoreline."""
     near, level, still = np.full((H, W), -99, np.float32), np.zeros((H, W), np.float32), np.zeros((H, W), bool)
     k = round(CELL / FINE)
-    for g, a in geo.bdot('PTWP_A'):
+    for g, flows in surfaces():
         x0, x1, y0, y1 = g.GetEnvelope()
         i0, j0, i1, j1 = max(0, int(x0 // CELL) - 4), max(0, int(y0 // CELL) - 4), min(W, int(x1 // CELL) + 6), min(H, int(y1 // CELL) + 6)
         if i1 - i0 < 2 or j1 - j0 < 2:
@@ -41,7 +76,6 @@ def lakes(height, kind):
         h, inner = height[at], d > 0
         if not inner.any():
             continue
-        flows = a['RODZAJ'] == 'woda płynąca'
         # The laser sees the surface: ponds are level.
         mid = np.percentile(h[inner], 30)
         if flows:

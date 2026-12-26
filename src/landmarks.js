@@ -3,6 +3,7 @@ import * as T from 'three';
 import {Solid, solidMaterial} from './solid.js';
 import {ropeGeometry, ropeMaterial} from './ropes.js';
 import {LIGHT, AIR, PROJECT} from './shading.js';
+import {buildWeir, levels, readWeirs} from './weirs.js';
 
 const {sin, cos, PI, hypot, max, min, round, floor, tan} = Math, TAU = PI * 2;
 const IRON = [.1, .1, .105], STEEL = [.24, .25, .26], WHITE = [.55, .55, .53], RED = [.45, .04, .03], WOOD = [.17, .11, .065];
@@ -206,7 +207,8 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
     if (!groups.has(key)) groups.set(key, {i, j, alone, list: [], origin: [p[0], p[2], -p[1]], parts: null});
     const item = {k: m.k, p, l, turn: (m.t || 0) / 1000};
     groups.get(key).list.push(item);
-    if (m.k === 'pier') piers.push(Object.assign(item, {high: m.h / 10, wood: m.new ? PINE : WOOD, roof: m.r, y: -Infinity, box: [0, 1].flatMap(c => [min(...l.map(q => q[c])), max(...l.map(q => q[c]))])}));
+    if (m.k === 'pier') piers.push(Object.assign(item, {high: m.h / 10, rail: m.rail, wood: m.new ? PINE : WOOD, roof: m.r, y: -Infinity, box: [0, 1].flatMap(c => [min(...l.map(q => q[c])), max(...l.map(q => q[c]))])}));
+    if (m.k === 'weir') item.weir = readWeirs([m])[0];
     if (NARROW[m.k]) post(p[0], p[1], NARROW[m.k] * (m.k === 'pylon' && p[3] > 18 ? 6 : 1));
     if (m.k === 'turbine') turning.push({spot: [p[0], p[2] + p[3] + 1.4, -p[1]], radius: p[3] * .53, turn: m.t / 1000});
     if (m.k === 'turbine' || p[3] > 50) lights.push([p[0], p[2] + p[3] + 4, -p[1]]);
@@ -223,7 +225,7 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
   }
   // A pier runs level over the water: planks across its longest side, piles along the edge, over some a roof on posts.
   function pier(s, item, o) {
-    const {l, high, wood, roof} = item, wet = max(...l.map(q => terrain.level(...q))), y = item.y = (wet > 0 ? wet : max(...l.map(q => terrain.height(...q))) - high) + high;
+    const {l, high, wood, roof, rail} = item, wet = max(...l.map(q => terrain.level(...q))), y = item.y = (wet > 0 ? wet : max(...l.map(q => terrain.height(...q))) - high) + high;
     const at = ([x, n], up) => [x - o[0], y + up - o[1], -n - o[2]], sides = l.slice(1).map((b, i) => [l[i], b, hypot(b[0] - l[i][0], b[1] - l[i][1])]).filter(q => q[2] > .05);
     const [a, b, length] = sides.reduce((p, q) => q[2] > p[2] ? q : p), ux = (b[0] - a[0]) / length, un = (b[1] - a[1]) / length;
     // u along that side, v across. Between two cuts the deck is a row of four-cornered pieces.
@@ -249,6 +251,11 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
         s.beam(at(z, min(-1, terrain.height(...z) - y - .5)), at(z, -.02), .16, .16, WOOD);
       }
     }
+    for (const [p, q, wide] of rail ? sides.filter(q => q[2] > length / 2) : []) {
+      const n = round(wide / 1.7), between = k => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n];
+      for (let k = 0; k <= n; k++) s.beam(at(between(k), 0), at(between(k), 1.05), .05, .05, STEEL);
+      for (const y of [.55, 1.05]) s.beam(at(p, y), at(q, y), .05, .05, STEEL);
+    }
     if (!roof) return;
     const c = cos(roof[3] / 1000), z = sin(roof[3] / 1000), half = roof[2] / 20, put = (x, up, w) => at([roof[0] / 10 + x * c + w * z, roof[1] / 10 + x * z - w * c], up);
     for (const [x, w] of SQUARE) s.beam(put(x * half * .85, 0, w * half * .85), put(x * half * .85, 2.5, w * half * .85), .16, .16, WOOD);
@@ -259,6 +266,7 @@ export function createLandmarks(scene, terrain, uniforms, list, wires) {
     for (const item of group.list) {
       const {k, p, turn} = item;
       if (k === 'pier') { pier(near, item, o); continue; }
+      if (k === 'weir') { buildWeir(near, item.weir, ([x, n], y) => [x - o[0], y - o[1], -n - o[2]], ...levels(item.weir, terrain)); continue; }
       const c = cos(turn), s = sin(turn), y = group.alone ? p[2] : terrain.height(p[0], p[1]), at = (x, up, z) => [p[0] - o[0] + x * c + z * s, y - o[1] + up, -p[1] - o[2] + z * c - x * s];
       SHAPE[k](near, at, p[3]);
       PLAIN[k]?.(far, at, p[3]);

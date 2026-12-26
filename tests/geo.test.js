@@ -18,6 +18,8 @@ import {SPEC, shaping} from '../src/quadruped.js';
 import {finish} from '../src/creature.js';
 import {CLIPS, heard} from '../src/sound.js';
 import {createNotice, whereabouts} from '../src/notice.js';
+import {lakeGeometry} from '../src/water.js';
+import {readWeirs} from '../src/weirs.js';
 
 const data = new URL('../public/data/', import.meta.url), built = {skip: !existsSync(new URL('meta.json', data))};
 const read = name => JSON.parse(readFileSync(new URL(name, data)));
@@ -255,6 +257,37 @@ test('in the lakes stand piers, not sheds', built, () => {
   assert.ok(piers.length > 35 && piers.every(({l}) => l.length > 3 && String(l[0]) === String(l.at(-1))));
 });
 
+test('the river breaks off at a weir and goes on lower', built, () => {
+  const {cell, chunk} = read('meta.json'), side = chunk + 3, size = chunk * cell, weirs = readWeirs(read('marks.json')), drops = [];
+  for (const w of weirs) {
+    const [x, n] = w.point(0, w.wide / 2), i = Math.floor(x / size), j = Math.floor(n / size), kind = new Uint8Array(unpacked(`tiles/${i}_${j}.c.gz`), 0, side * side);
+    const tile = {x: i * size, n: j * size, kind, height: unpackHeight(unpacked(`tiles/${i}_${j}.h.gz`), side)};
+    tile.level = flood(tile.height, kind, side);
+    const g = lakeGeometry(tile, chunk, cell, weirs), at = g.attributes.position, depth = g.attributes.depth, wet = {up: [], low: []};
+    for (let k = 0; k < g.index.count; k += 3) {
+      const corners = [0, 1, 2].map(c => g.index.getX(k + c)), [d, s] = w.place(at.getX(corners[0]), -at.getZ(corners[0])), y = corners.map(c => at.getY(c));
+      if (d < -12 || d > w.run + 12 || s < 0 || s > w.wide || corners.every(c => depth.getX(c) < 0)) continue;
+      assert.ok(Math.max(...y) - Math.min(...y) < .2, 'level');
+      assert.ok(d < .1 || d > w.run - .1, 'nothing hangs over the fall');
+      wet[d < .1 ? 'up' : 'low'].push(y[0]);
+    }
+    const up = Math.min(...wet.up), low = Math.max(...wet.low), way = Array.from({length: 40}, (_, k) => w.height(k / 39 * w.run, up, low));
+    drops.push(up - low);
+    assert.ok(way[0] === up && way.at(-1) === low && way.every((y, k) => !k || y <= way[k - 1]), 'only downwards');
+  }
+  assert.ok(drops.length === 2 && drops[0] > 2 && drops[1] > .9, `${drops}`);
+});
+
+test('on the beach of Lake Kuksy lies sand', built, () => {
+  const {cell, chunk, kinds} = read('meta.json'), side = chunk + 3, trees = unpackTrees(unpacked('trees.gz')), paved = areaIndex(read('roads.json').areas.paved.map(a => a.map(decode)), 20000, 24000);
+  for (const [u, v] of [[7910, 7150], [7922, 7168], [7940, 7185], [7950, 7208]]) {
+    const i = Math.round(u / cell), j = Math.round(v / cell), kind = new Uint8Array(unpacked(`tiles/${Math.floor(i / chunk)}_${Math.floor(j / chunk)}.c.gz`));
+    assert.equal(kinds[kind[(j % chunk + 1) * side + i % chunk + 1]], 'sand', `${u} ${v}`);
+    assert.ok(paved(u, v) > 0);
+    trees.within(u - 3, v - 3, u + 3, v + 3, k => assert.fail(`a tree at ${trees.x[k]} ${trees.n[k]}`));
+  }
+});
+
 test('roads, sights and photographs', built, () => {
   const roads = read('roads.json'), marks = read('marks.json'), places = read('places.json');
   for (const kind of ['asphalt', 'paved', 'gravel', 'dirt']) assert.ok(roads.lines[kind].length > 20, kind);
@@ -293,6 +326,16 @@ test('railings hold you on a bridge, and open where another bridge joins', () =>
   }
   assert.ok(walk(one, {x: 98, n: 100}, [.1, 0], 440).x > 141.9, 'in at one end and out at the other');
   assert.ok(walk(two, {x: 101, n: 100}, [.1, 0], 380).x > 138.9, 'past the crossing');
+});
+
+test('a sloping deck has no steps, and road bridges lie level at the height of the road', built, () => {
+  const slope = createBridges(null, {size: 1000, height: () => 0, fine: () => true}, {}, [[2, 60, 50, 80, 1000, 1000, 300, 0]], () => 99);
+  for (let x = 100, last = slope.deck(100, 100); x < 130; x += .1) { const y = slope.deck(x, 100); assert.ok(y >= last && y - last < .02, `${x} ${last} ${y}`); last = y; }
+  const list = read('roads.json').bridges.map(([kind, wide, a, b, ...p]) => ({kind, a: a / 10, b: b / 10, p: decode(p)}));
+  for (const {kind, a, b, p} of list) if (kind === 2) assert.ok(Math.abs(a - b) <= .08 * Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]), `${p[0]}`);
+  // The scan of 2022 has the deck beside the water mill at 28.7 m above the sea.
+  const mill = list.find(({kind, p}) => kind === 2 && Math.hypot(p[0][0] - 9054, p[0][1] - 7450) < 12);
+  assert.ok(Math.abs(mill.a - 38.7) < .15 && Math.abs(mill.b - 38.7) < .15, `${mill.a} ${mill.b}`);
 });
 
 test('every animal has a whole skin and ears above its skull', () => {

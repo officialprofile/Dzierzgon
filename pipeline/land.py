@@ -18,6 +18,9 @@ KINDS = ['rough', 'wheat', 'winterbarley', 'spring', 'rape', 'maize', 'silage', 
 K = {name: k for k, name in enumerate(KINDS)}
 FIELDS = range(K['wheat'], K['arable'] + 1)
 WATER = 128
+# The new beach on Lake Kuksy, between the water and the wall behind it: no map has it yet. Read off the photo of 2025.
+BEACH = ogr.CreateGeometryFromWkt('POLYGON((7899 7152, 7908.5 7141, 7921 7149.2, 7922.5 7160.3, 7930.7 7165.4, 7942.2 7174.8, 7949.3 7186.2, 7955.2 7196.4, 7956.5 7206, 7958 7216, '
+                                  '7953 7222, 7945 7220, 7939 7210, 7934 7197, 7927 7184, 7915 7172, 7904 7161, 7899 7152))')
 # Crop names of the declarations; the first pattern that fits wins.
 CROPS = [('silage', 'kukurydza na kiszonk|kukurydza na zielon'), ('maize', 'kukurydza|sorgo|sudańska'), ('rape', 'rzep'), ('winterbarley', 'jęczmień ozimy'),
          ('pea', 'groch|grosz|peluszka|wyka|strączkowo|bobowatych ze zbożami'), ('bean', 'bobik|bób|fasola|łubin|soja'), ('beet', 'burak'),
@@ -111,6 +114,7 @@ def cover(houses):
     shapes += by('KUSC_A', everything, 'lawn') + by('KUSK_A', everything, 'lawn') + by('OIMK_A', everything, 'marsh') + by('OISZ_A', everything, 'reed')
     shapes += [(g, K['pitch' if a['RODZAJ'] == 'plac sportowy' else 'lawn']) for g, a in geo.bdot('BUSP_A')]
     shapes += [(g, K['yard' if a['MATERIALNAWIERZCHNI'] not in ('grunt naturalny',) else 'rough']) for g, a in geo.bdot('PTPL_A')]
+    shapes.append((BEACH, K['sand']))
     kind = c.burn(shapes)
     more = c.burn([(g, round(a / np.pi * 256) % 256) for g, a in zip(fields, turn)])
     # Strips of arable land that nobody has declared are edges, ditches and headlands.

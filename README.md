@@ -64,4 +64,7 @@ Głosy zwierząt i szum wody: nagrania z Freesound, iNaturalist, xeno-canto i Wi
 - Przebieg linii energetycznych pochodzi z BDOT10k. Słupy między załamaniami linii stoją tam, gdzie skaner widział wysoki przedmiot, a bez takiego śladu w typowych odstępach.
 - Głębokości jezior nie są zmierzone; dno opada wraz z odległością od brzegu, najwyżej do 6 m.
 - Koryta rzek i rowów są wcięte w model terenu tak, żeby woda płynęła w dół.
+- Pomosty mostów leżą na wysokości zmierzonej w skaningu z 2022 roku. Most, którego skaner nie wyróżnił albo który zbudowano później, leży na wysokości drogi, a kładka na wysokości niższego brzegu.
+- Progi, mury i kładka na dwóch jazach Dzierzgoni mają wymiary ze skaningu z 2022 roku. Słupy kładki i ilość spadającej wody są wymyślone.
+- Zarys plaży nad Jeziorem Kuksy jest odczytany ze zdjęcia z 2025 roku, zrobionego w trakcie budowy; wysokość terenu pochodzi tam jeszcze z 2022 roku.
 - Na 9 km² przy wschodnim skraju, poza granicą gminy, nie ma pomiaru laserowego: teren pochodzi tam ze zdjęć lotniczych, a wysokość lasu jest oszacowana.

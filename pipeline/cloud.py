@@ -34,6 +34,11 @@ def sheet(path):
     return out
 
 
+def seen():
+    """All points on roofs and on decks of bridges."""
+    return np.concatenate([np.load(p)['roof'] for p in sorted(glob.glob(os.path.join(RAW, 'laz', '*.npz')))])
+
+
 def main():
     with ProcessPoolExecutor(12) as pool:
         sheets = [np.load(p) for p in pool.map(sheet, sorted(glob.glob(os.path.join(RAW, 'laz', '*.laz'))))]

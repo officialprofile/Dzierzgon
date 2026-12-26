@@ -1,11 +1,11 @@
 """Things that stand in the open: wind turbines, pylons and poles with their wires, masts, chimneys, water towers,
-crosses and shrines, monuments, wells, bus stops, piers, tanks and hives."""
+crosses and shrines, monuments, wells, bus stops, piers, weirs, tanks and hives."""
 import math
 import numpy as np
 from osgeo import ogr
 from scipy.spatial import cKDTree
 from config import W, H, CELL
-import geo
+import geo, waters
 
 TOWERS = {'turbina wiatrowa': ('turbine', 118), 'słup energetyczny': ('pylon', 28), 'komin': ('chimney', 22), 'maszt lub wieża telekomunikacyjna': ('mast', 45), 'wieża ciśnień': ('watertower', 24), 'maszt': ('mast', 18)}
 THINGS = {'figura, kapliczka lub krzyż': ('cross', 3.2), 'pomnik': ('stone', 2.2), 'fontanna': ('fountain', 1.2)}
@@ -129,7 +129,7 @@ def marks(ground, surface, roads):
     for q, t in crosses:
         if t.get('man_made') == 'beehive':
             add('hive', *q, 1.1, heading(tree, turns, q))
-    return out + piers(inside, dm)
+    return out + piers(inside, dm) + weirs(dm)
 
 
 def strip(pts, half):
@@ -142,6 +142,13 @@ def strip(pts, half):
         left.append((x + dx, y + dy))
         right.append((x - dx, y - dy))
     return right + left[::-1]
+
+
+def weirs(dm):
+    """[{k: 'weir', l: the crest from the left bank, fall and walls: [past the crest, height], white: metres of foam}] and the footbridge over the first."""
+    flat = lambda pts: [dm(*q) for q in pts]
+    bridge = [waters.past(waters.WEIRS[0], d, s) for d, s in ((-2.7, -.8), (-2.7, 9.4), (-1.4, 9.4), (-1.4, -.8), (-2.7, -.8))]
+    return [{'k': 'weir', 'l': flat(w['crest']), 'fall': flat(w['fall']), 'walls': flat(w['walls']), 'white': w['white']} for w in waters.WEIRS] + [{'k': 'pier', 'l': flat(bridge), 'h': 19, 'rail': 1}]
 
 
 def piers(inside, dm):

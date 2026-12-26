@@ -22,6 +22,7 @@ import {createPaving, createMarkings} from './paving.js';
 import {createBuildings} from './buildings.js';
 import {createBridges} from './bridges.js';
 import {createLandmarks} from './landmarks.js';
+import {readWeirs} from './weirs.js';
 import {createHorizon} from './horizon.js';
 import {shadingUniforms, LAYER} from './shading.js';
 import {createClouds} from './clouds.js';
@@ -75,10 +76,10 @@ async function start() {
   const stream = distanceIndex(streams, 20000), wide = streams.filter(s => s.w[1] >= 2.5);
   const uniforms = Object.assign(sky.uniforms, shadingUniforms());
   const pave = createPaving(uniforms, [...asphalt, ...paved, ...slabs], roads.areas.paved || [], dirt);
-  const terrain = await createTerrain(scene, uniforms, createLinePainter(streams, roads)), horizon = await createHorizon(scene, terrain, uniforms);
+  const weirs = readWeirs(marks), terrain = await createTerrain(scene, uniforms, createLinePainter(streams, roads), weirs), horizon = await createHorizon(scene, terrain, uniforms);
   const flora = createFlora(scene, terrain, uniforms, unpackTrees(forest), {trail: bare, stream}, {loose: loose.data, street: street.data, squares: [firm.data, rough.data], stream: stream.data});
   const markings = createMarkings(scene, terrain, uniforms, asphalt);
-  const running = createStreams(scene, terrain, uniforms, streams, flora.solid);
+  const running = createStreams(scene, terrain, uniforms, streams, flora.solid, weirs);
   const buildings = await createBuildings(scene, terrain, uniforms, trail);
   const bridges = createBridges(scene, terrain, uniforms, roads.bridges, stream), landmarks = createLandmarks(scene, terrain, uniforms, marks, wires), {solid} = flora;
   terrain.deck = (x, n) => Math.max(bridges.deck(x, n), landmarks.deck(x, n));
@@ -397,6 +398,7 @@ async function start() {
       slow = 0;
       let water = 999;
       for (const w of wide) if (Math.abs(w.p[0][0] - x) < 1500 && Math.abs(w.p[0][1] - n) < 1500) water = Math.min(water, lineDistance(x, n, w.p));
+      for (const w of weirs) { const [u, v] = w.point(w.run, w.wide / 2); water = Math.min(water, Math.max(0, Math.hypot(u - x, v - n) - w.wide / 2)); }
       const kind = terrain.kind(x, n), near = (r, test) => [0, 1.6, 3.1, 4.7].some(a => test(x + r * Math.sin(a), n + r * Math.cos(a)));
       env = {height: ground, forest: terrain.canopy(x, n) > 5, stream: water, wet: near(60, (u, v) => terrain.level(u, v) > 0 || terrain.kind(u, v) === 'reed'), town: near(25, (u, v) => ['built', 'garden', 'yard'].includes(terrain.kind(u, v))), field: terrain.field[terrain.ground(x, n)] > 0 || kind === 'meadow' || kind === 'rough'};
       if (!s.travel && !s.under) arrive(now / 1000, x, n, above);

@@ -447,6 +447,8 @@ def buildings():
     """Columns in buildings.gz: x, y, width, length (dm), turn (mrad), eaves above sea level (dm), ridge above the eaves (dm),
     type + 8 x form of the roof (0 gabled or flat, 1 hipped, 2 lean-to) + 64 where the chimneys are known + 128 for a further part
     of the building before it, colour of the roof (red << 16 | green << 8 | blue)."""
+    # The hut at the weir is larger than its plan.
+    larger = {(10304, 8463): [(10301.6, 8461), (10306.4, 8461), (10306.4, 8465.6), (10301.6, 8465.6)]}
     fits = lambda pts: len(pts) > 2 and area(pts) > 7 and all(12 < x < W * CELL - 12 and 12 < y < H * CELL - 12 for x, y in pts)
     jobs = []
     for g, a in geo.bdot('BUBD_A'):
@@ -458,7 +460,7 @@ def buildings():
                 jobs.append((pts, a['PRZEWAZAJACAFUNKCJABUDYNKU'] or '', int(a['LICZBAKONDYGNACJI'] or 1), area(pts)))
     for g, a in geo.register():
         for p in geo.polygons(g):
-            pts = geo.points(p)[:-1]
+            pts = larger.get((round(p.Centroid().GetX()), round(p.Centroid().GetY())), geo.points(p)[:-1])
             if fits(pts):
                 jobs.append((pts, REGISTER.get(a['RODZAJ'], ''), int(a['KONDYGNACJE_NADZIEMNE'] or 1), area(pts)))
     # Greenhouses and roofed places are not buildings on the map.

@@ -1,6 +1,7 @@
 // Lakes that mirror their shores, rivers and ditches.
 import * as T from 'three';
 import {LIGHT, AIR, PROJECT} from './shading.js';
+import {levels, weirAt} from './weirs.js';
 
 // The water surface as premultiplied colour and opacity. (Multiply by the opacity again only after the
 // colour-space conversion: the blending happens in sRGB.)
@@ -144,7 +145,7 @@ export function lakeMaterial(uniforms) {
 }
 
 // Water surface of one terrain tile: every cell with a known water level.
-export function lakeGeometry(tile, cells, cell) {
+export function lakeGeometry(tile, cells, cell, weirs = []) {
   const side = cells + 3, at = new Int32Array(side * side).fill(-1), position = [], depth = [], index = [], {level, height} = tile;
   const vertex = k => {
     if (at[k] < 0) {
@@ -154,10 +155,25 @@ export function lakeGeometry(tile, cells, cell) {
     }
     return at[k];
   };
+  // At a weir the water ends at the crest and goes on, lower, behind the fall, which is drawn with the streams.
+  const FINE = 10, here = weirs.filter(w => { const [x, n] = w.point(0, 0), far = cells * cell + 30; return x > tile.x - 30 && x < tile.x + far && n > tile.n - 30 && n < tile.n + far; });
+  function cut(corner, x, n, w) {
+    const past = corner.map((_, q) => w.place(x + (q & 1) * cell, n + (q >> 1) * cell)[0]), up = Math.max(...corner.filter((_, q) => past[q] <= 0).map(c => level[c])), low = Math.min(...corner.filter((_, q) => past[q] > 0).map(c => level[c]));
+    const bank = w.walls.length ? .5 : 2, bed = (u, v) => (height[corner[0]] * (1 - u) + height[corner[1]] * u) * (1 - v) + (height[corner[2]] * (1 - u) + height[corner[3]] * u) * v;
+    for (let b = 0; b < FINE; b++) for (let a = 0; a < FINE; a++) {
+      const uv = [[a, b], [a + 1, b], [a, b + 1], [a + 1, b + 1]].map(q => q.map(m => m / FINE)), at = uv.map(([u, v]) => w.place(x + u * cell, n + v * cell)), before = at.every(q => q[0] < .05), first = depth.length;
+      if (!before && !at.every(q => q[0] > w.run - .05) || at.some(([d, s]) => d > -2.5 && (s < -bank || s > w.wide + bank))) continue;
+      const y = before ? up : low;
+      for (const [u, v] of uv) { position.push(x + u * cell, y, -(n + v * cell)); depth.push(y - bed(u, v)); }
+      index.push(first, first + 1, first + 2, first + 1, first + 3, first + 2);
+    }
+  }
   for (let j = 1; j <= cells; j++) {
     for (let i = 1; i <= cells; i++) {
       const k = j * side + i, corner = [k, k + 1, k + side, k + side + 1];
       if (corner.some(c => Number.isNaN(level[c])) || corner.every(c => height[c] > level[c])) continue;
+      const x = tile.x + (i - 1) * cell, n = tile.n + (j - 1) * cell, weir = here.length && weirAt(here, x, n, cell);
+      if (weir) { cut(corner, x, n, weir); continue; }
       const [a, b, c, d] = corner.map(vertex);
       // The same diagonal as in the terrain mesh.
       index.push(...(i + j) & 1 ? [a, b, c, b, d, c] : [a, b, d, a, d, c]);
@@ -190,7 +206,7 @@ const SLIDING = `
   }`;
 
 // WAVES: the fine surface close by, which really rises and falls.
-// flow: across (-1..1), along (m), speed, whiteness; dir: down the stream; rock: a stone just below, a stone just above this point.
+// flow: across (-1..1), along (m), speed, whiteness (below 0: how far it has faded); dir: down the stream; rock: a stone just below, a stone just above this point.
 const streamVertex = `${LIGHT} ${PROJECT} ${SLIDING}
   attribute vec4 flow; attribute float half_;
   varying vec3 vWorld; varying vec4 vFlow; varying float vHalf; uniform float wind;
@@ -224,7 +240,7 @@ const streamFragment = `${LIGHT} ${AIR} ${WATER} ${SLIDING}
     varying vec3 vUp; varying vec3 vRise;
   #endif
   void main(){
-    float d = distance(cameraPosition, vWorld), speed = vFlow.z, white = vFlow.w, lit = sunlit(vWorld) * uncovered(vRel), ice = frozen();
+    float d = distance(cameraPosition, vWorld), speed = vFlow.z, white = max(vFlow.w, 0.), lit = sunlit(vWorld) * uncovered(vRel), ice = frozen();
     vec2 st = vec2(vFlow.x * vHalf, vFlow.y);
     float run = 1. - ice;
     vec4 streaks = sliding(grain, st, speed * run, vec2(1.9, mix(3., 11., white)), 1.3), fine = sliding(grain, st, speed * 1.25 * run, vec2(.8, mix(1.1, 4.5, white)), .9);
@@ -250,7 +266,7 @@ const streamFragment = `${LIGHT} ${AIR} ${WATER} ${SLIDING}
       water += vec3(.03, .06, .035) * crest * (sunColor * lit * (.35 + .8 * pow(max(dot(-view, sunDir), 0.), 2.)) + ambient() * .4);
     #endif
     vec3 color = mix(water, seen, fresnel);
-    color += sunColor * lit * pow(max(dot(normalize(out_), sunDir), 0.), 90.) * .9;
+    color += sunColor * lit * pow(max(dot(normalize(out_), sunDir), 0.), 90.) * .9 * (1. - white);
     vec3 froth = vec3(.5, .55, .59) * (.35 + .85 * fine.b * streaks.r * 2.) * (sunColor * (.2 + .35 * max(dot(n, sunDir), 0.)) * lit + ambient());
     color = mix(color, froth, clamp(foam, 0., 1.));
     color = mix(color, mix(vec3(.3, .42, .5), vec3(.55, .59, .66), streaks.r) * (sunColor * max(sunDir.y, 0.) * lit + ambient()), ice);
@@ -263,6 +279,7 @@ const streamFragment = `${LIGHT} ${AIR} ${WATER} ${SLIDING}
     #else
       alpha *= far;
     #endif
+    alpha *= 1. + min(vFlow.w, 0.);
     if (alpha < .004) discard;
     gl_FragColor = vec4(air(color, vWorld), 1.);
     #include <colorspace_fragment>
@@ -293,7 +310,7 @@ const mistFragment = `${LIGHT} ${AIR} varying float vFade; varying vec3 vWorld;
   }`;
 
 // solid(x, n): height of the ground or of the stone lying there.
-export function createStreams(scene, terrain, uniforms, streams, solid) {
+export function createStreams(scene, terrain, uniforms, streams, solid, weirs) {
   const {size, height, level, chunks} = terrain, lists = new Map(), live = new Map(), pixels = {value: 900}, cells = new Map(), closeUp = new Map();
   streams.forEach((s, w) => s.p.forEach((p, i) => {
     if (!i) return;
@@ -391,21 +408,47 @@ export function createStreams(scene, terrain, uniforms, streams, solid) {
       });
     }
     const made = [];
-    const add = (object, attributes) => {
-      for (const [name, data, n] of attributes) object.geometry.setAttribute(name, new T.Float32BufferAttribute(data, n));
-      object.geometry.computeBoundingSphere();
-      object.geometry.boundingSphere.radius += 8;
-      scene.add(object);
-      made.push(object);
-      return object;
-    };
-    if (index.length) {
-      const g = new T.BufferGeometry();
-      g.setIndex(index);
-      add(new T.Mesh(g, cell ? waves : water), [['position', position, 3], ['flow', flow, 4], ['half_', half, 1], ...cell ? [['dir', dir, 3], ['rock', rock, 2]] : []]).renderOrder = 2;
-    }
-    if (puffs.length) add(new T.Points(new T.BufferGeometry(), spray), [['position', base, 3], ['puff', puffs, 4]]).renderOrder = 4;
+    if (index.length) made.push(surface(cell ? waves : water, index, [['position', position, 3], ['flow', flow, 4], ['half_', half, 1], ...cell ? [['dir', dir, 3], ['rock', rock, 2]] : []]));
+    if (puffs.length) made.push(mist(base, puffs));
     return made;
+  }
+
+  function add(object, attributes, order) {
+    for (const [name, data, n] of attributes) object.geometry.setAttribute(name, new T.Float32BufferAttribute(data, n));
+    object.geometry.computeBoundingSphere();
+    object.geometry.boundingSphere.radius += 8;
+    object.renderOrder = order;
+    scene.add(object);
+    return object;
+  }
+  const surface = (material, index, attributes) => add(new T.Mesh(new T.BufferGeometry().setIndex(index), material), attributes, 2);
+  const mist = (base, puffs) => add(new T.Points(new T.BufferGeometry(), spray), [['position', base, 3], ['puff', puffs, 4]], 4);
+
+  // The water that falls over a weir, and its foam below.
+  function cascade(w) {
+    const position = [], flow = [], half = [], dir = [], index = [], base = [], puffs = [], [up, low] = levels(w, terrain), LEAD = 1.5, wide = 16, middle = w.wide / 2, reach = middle / (w.walls.length ? .66 : .9);
+    for (let d = -LEAD, along = 0, last = up, row = 0; d < w.run + w.white + LEAD; row++) {
+      const y = w.height(d, up, low), out = (d - w.run) / w.white, slope = (w.height(d - .2, up, low) - w.height(d + .2, up, low)) / .4, step = d < w.run ? .2 : .5, rush = .4 + 1.5 * Math.sqrt(up - y) * (1 - .8 * Math.max(0, Math.min(1, out)));
+      const white = d < 0 ? d / LEAD : out < 0 ? .95 * T.MathUtils.smoothstep(up - y, 0, .9) : out < 1 ? .95 * (1 - out) : (1 - out) * w.white / LEAD;
+      along += Math.hypot(step, y - last);
+      last = y;
+      for (let k = 0; k <= wide; k++) {
+        const [x, n] = w.point(d, k / wide * w.wide), first = position.length / 3;
+        position.push(x, y + .03, -n);
+        flow.push((k / wide * w.wide - middle) / reach, along, rush, Math.max(-1, white));
+        half.push(reach);
+        dir.push(w.ahead[0], -slope, -w.ahead[1]);
+        if (row && k) index.push(first - wide - 2, first - wide - 1, first - 1, first - wide - 1, first, first - 1);
+      }
+      d += step;
+    }
+    for (let k = 0; up - low > 1.5 && k < 10; k++) {
+      const [x, n] = w.point(w.run + Math.random(), Math.random() * w.wide);
+      base.push(x, low, -n);
+      puffs.push(Math.random(), Math.random(), Math.random(), .9);
+    }
+    const shared = [['position', position, 3], ['flow', flow, 4], ['half_', half, 1]];
+    return [surface(water, index, shared), surface(waves, index, [...shared, ['dir', dir, 3], ['rock', half.flatMap(() => [0, 0]), 2]]), ...puffs.length ? [mist(base, puffs)] : []];
   }
 
   const free = (map, key) => { for (const m of map.get(key).made) { scene.remove(m); m.geometry.dispose(); } map.delete(key); };
@@ -425,7 +468,7 @@ export function createStreams(scene, terrain, uniforms, streams, solid) {
       if (has && c.d > NEAR * 1.3) {
         free(live, key);
       } else if (!has && c.d < NEAR && terrain.fine(c.i, c.j)) {
-        live.set(key, {made: build(lists.get(key) || [])});
+        live.set(key, {made: [...build(lists.get(key) || []), ...weirs.filter(w => { const [x, n] = w.point(0, 0); return Math.floor(x / size) === c.i && Math.floor(n / size) === c.j; }).flatMap(cascade)]});
         return;
       }
     }

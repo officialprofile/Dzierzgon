@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from scipy import ndimage
 from config import OUT, CELL, CHUNK, COARSE, NX, NY, W, H, X0, Y0, LIFT
-import buildings, geo, horizon, land, marks, places, rasters, streets, trees, waters, ways
+import buildings, cloud, geo, horizon, land, marks, places, rasters, streets, trees, waters, ways
 
 
 def dump(name, data):
@@ -109,6 +109,9 @@ def main():
     x, y, stay = streets.clear(flat, x, y, h, r)
     x, y, h, r, species = (a[stay] for a in (x, y, h, r, species))
     squares, stay = streets.areas(flat, houses, x, y, h)
+    at = sampler(height, CELL, 0)
+    spans = ways.bridges(sampler(bare, CELL, 0), at, cloud.seen())
+    stay &= ways.beside(spans, x, y, at(x, y) + h)
     trees.write(*(a[stay] for a in (x, y, h, r, species)))
     crown = ndimage.uniform_filter(ndimage.maximum_filter(high, 3), 3)
     j, i = (np.minimum((np.arange(n) * CELL).astype(int), top - 1) for n, top in ((H, high.shape[0]), (W, high.shape[1])))
@@ -119,10 +122,9 @@ def main():
     more = np.where(keep, more, np.where(kind == land.K['built'], 0, np.clip(np.round(crown), 0, 60))).astype(np.uint8)
     shade(high, surface - ground, houses)
     write_tiles(height, kind, more)
-    at = sampler(height, CELL, 0)
     dump('streams.json', lines)
     roads = ways.roads(flat, squares)
-    roads['bridges'] = ways.bridges(sampler(bare, CELL, 0))
+    roads['bridges'] = spans
     dump('roads.json', roads)
     dump('places.json', places.places(lambda x, y: at(x, y) - LIFT))
     dump('rivers.json', places.rivers())

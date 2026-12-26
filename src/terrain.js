@@ -164,7 +164,7 @@ function paintGround({kind, more, height}, colours, out, till) {
   }
 }
 
-export async function createTerrain(scene, uniforms, painter, base = 'data/') {
+export async function createTerrain(scene, uniforms, painter, weirs, base = 'data/') {
   const meta = await (await fetch(base + 'meta.json')).json();
   const {cell, chunk, nx, ny, coarse, kinds} = meta;
   const size = chunk * cell, width = nx * size, depth = ny * size, side = chunk + 3;
@@ -276,7 +276,7 @@ export async function createTerrain(scene, uniforms, painter, base = 'data/') {
       t.level = flood(t.height, t.kind, side);
       land.add(c.i, c.j, t);
       api.arrived?.(c.i, c.j, t);
-      const surface = t.level && lakeGeometry(t, chunk, cell);
+      const surface = t.level && lakeGeometry(t, chunk, cell, weirs);
       if (surface) {
         c.lake = new T.Mesh(surface, lakes);
         c.lake.renderOrder = 1;

@@ -8,7 +8,7 @@ from osgeo import gdal, ogr
 from scipy import ndimage
 from scipy.spatial import cKDTree
 from config import CELL, W, H
-from land import Canvas, FIELDS, K, WATER
+from land import BEACH, Canvas, FIELDS, K, WATER
 from ways import ASPHALT, PAVED, SLABS, GRAVEL, DIRT, SURFACE, inside, simplify
 import geo, rasters
 
@@ -373,8 +373,8 @@ def areas(roads, houses, x, y, h):
             put(2, (p[0], p[0], p[1], p[1]), p)
     for g, a in geo.bdot('PTPL_A'):
         put(3, g.GetEnvelope(), (g.ExportToWkb(), SURFACE.get(a['MATERIALNAWIERZCHNI'])))
-    # Leaves on graves and water are dark too.
-    for g in [g for c in ('KUSC_A', 'PTWP_A') for g, _ in geo.bdot(c)] + [g.Buffer(a['SZEROKOSC'] / 2 + 1) for c in ('SWRS_L', 'SWKN_L') for g, a in geo.bdot(c) if a['POLOZENIE'] == 'na powierzchni']:
+    # Leaves on graves and water are dark too; the paving on the beach is gone.
+    for g in [BEACH] + [g for c in ('KUSC_A', 'PTWP_A') for g, _ in geo.bdot(c)] + [g.Buffer(a['SZEROKOSC'] / 2 + 1) for c in ('SWRS_L', 'SWKN_L') for g, a in geo.bdot(c) if a['POLOZENIE'] == 'na powierzchni']:
         put(4, g.GetEnvelope(), g.ExportToWkb())
     jobs = [(i * TILE, j * TILE, *q) for (i, j), q in sorted(grid.items()) if (q[0] or q[1]) and 0 <= i * TILE < W * CELL and 0 <= j * TILE < H * CELL]
     out, seen, stay = {ASPHALT: [], PAVED: [], GRAVEL: []}, set(), np.ones(len(x), bool)

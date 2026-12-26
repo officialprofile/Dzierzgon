@@ -80,6 +80,7 @@ export function createBridges(scene, terrain, uniforms, bridges, stream) {
       return y;
     };
     const steps = 4, ends = [[0, 1, 1], [last, last, 0]];
+    for (const [end] of ends) least[end] = p[end][2];
     for (const [end, i, first] of ends) for (let k = 0; k <= steps / 2; k++) least[end] = Math.max(least[end], need(i, first ? k / steps : 1 - k / steps));
     for (let i = 1; i <= last; i++) for (let k = 0; k <= steps; k++) {
       const t = k / steps, y = need(i, t);
@@ -191,13 +192,15 @@ export function createBridges(scene, terrain, uniforms, bridges, stream) {
     },
     // Height of the deck at (x, n), -Infinity where there is no bridge.
     deck(x, n) {
-      let y = -Infinity;
+      let y = -Infinity, bend = -Infinity;
       for (const [a, b, half, back, on] of at(buckets, x, n)) {
         const dx = b[0] - a[0], dn = b[1] - a[1], l = Math.hypot(dx, dn) || .01, d = ((x - a[0]) * dx + (n - a[1]) * dn) / l;
         if (d < -back || d > l + on || Math.abs((x - a[0]) * dn - (n - a[1]) * dx) / l > half) continue;
-        y = Math.max(y, level(a) + (level(b) - level(a)) * Math.max(0, Math.min(1, d / l)));
+        const h = level(a) + (level(b) - level(a)) * Math.max(0, Math.min(1, d / l));
+        // What reaches beyond its end only fills the gap at a bend; on a slope it would make steps.
+        if (d < 0 || d > l) bend = Math.max(bend, h); else y = Math.max(y, h);
       }
-      return y;
+      return y > -Infinity ? y : bend;
     },
     // Is there a bridge within `gap` metres, too low to walk under at height y?
     near(x, n, y, gap) {

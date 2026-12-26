@@ -5,7 +5,7 @@ import numpy as np
 from scipy import ndimage
 from config import OUT, CELL, W, H
 from land import K, Canvas
-import geo
+import geo, waters
 
 # src/trees.js has the same list.
 SPECIES = ['pine', 'spruce', 'larch', 'oak', 'beech', 'birch', 'alder', 'lime', 'maple', 'ash', 'hornbeam', 'poplar', 'willow', 'apple', 'thuja', 'chestnut', 'bush']
@@ -54,7 +54,9 @@ def canopy(ground, surface, kind, houses):
     c.shape = shape
     away = [(g.Buffer(1.6), 1) for g in houses + [g for name in ('BUBD_A', 'BUZT_A', 'BUIT_A') for g, _ in geo.bdot(name)]]
     away += [(g.Buffer({'turbina wiatrowa': 14}.get(a['RODZAJ'], 5)), 1) for g, a in geo.bdot('BUWT_P')] + [(g.Buffer(4), 1) for g, _ in geo.bdot('BUZT_P')]
-    high[c.burn(away) > 0] = 0
+    # Nor does anything stand on a weir or on the beach, which was dug after the flight.
+    away += [(waters.corridor(w, -4, 12, 1), 1) for w in waters.WEIRS]
+    high[(c.burn(away) > 0) | spread(kind == K['sand'], shape)] = 0
     # Blades of the turbines hang in the air over open fields.
     round_ = c.burn([(g.Buffer(75), 1) for g, a in geo.bdot('BUWT_P') if a['RODZAJ'] == 'turbina wiatrowa']) > 0
     high[round_ & (high > 28)] = 0

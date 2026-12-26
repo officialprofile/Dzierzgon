@@ -1,5 +1,6 @@
 """Roads, paths and bridges from BDOT10k."""
 import math
+import numpy as np
 from config import CELL, W, H
 import geo
 
@@ -88,17 +89,67 @@ def roads(flat, squares):
     return {'lines': lines, 'areas': areas}
 
 
-def bridges(ground):
-    """[kind, width, height at both ends, steps...] in decimetres. ground(x, y): height of the ground."""
+def scanned(points, a, b, half):
+    """The deck between a and b as the scan saw it: (start, end, height at both), in metres from a; None where it saw none."""
+    l = math.dist(a, b)
+    u, v = (b[0] - a[0]) / l, (b[1] - a[1]) / l
+    x, y = points[:, 0] - a[0], points[:, 1] - a[1]
+    along = x * u + y * v
+    k = (abs(y * u - x * v) < half) & (along > -12) & (along < l + 12)
+    metre, z = np.floor(along[k]).astype(int), points[k, 2]
+    top = {m: float(np.median(z[metre == m])) for m in np.unique(metre).tolist() if (metre == m).sum() > 2}
+    runs = []
+    for m in top:                                        # roofs and trees beside the bridge are steps
+        if runs and m - runs[-1][-1] < 3 and abs(top[m] - top[runs[-1][-1]]) < .15:
+            runs[-1].append(m)
+        else:
+            runs.append([m])
+    runs = [r for r in runs if len(r) > max(2, .6 * l) and r[0] < l / 2 + 2 and r[-1] > l / 2 - 3]
+    if runs:
+        r = max(runs, key=len)
+        return r[0], r[-1] + 1, *(float(np.mean([top[m] for m in q])) for q in (r[:3], r[-3:]))
+
+
+def bridges(bare, ground, points):
+    """[kind, width, height at both ends, steps...] in decimetres. bare(x, y): height of the ground, ground(x, y): the same with the beds
+    of the rivers, points: those of the scan on roofs and decks.
+
+    A deck runs from the road on one side to the road on the other. One that the scan has not seen lies as high as the road, or as
+    the lower bank where it would be steep."""
     out = []
-    for g, a in geo.bdot('BUIN_L'):
-        for pts in geo.lines(g):
-            if a['RODZAJ'] not in ('most', 'kładka', 'wiadukt') or not inside(pts):
-                continue
-            wide = float(a['SZEROKOSC'] or 3)
-            (ax, ay), (bx, by) = pts[0], pts[-1]
-            l = math.dist(pts[0], pts[-1]) or 1
-            ux, uy = (bx - ax) / l, (by - ay) / l
-            ends = [max(ground(x + s * ux * d, y + s * uy * d) for d in (0, 1, 2, 4)) for x, y, s in ((ax, ay, -1), (bx, by, 1))]
-            out.append([WOOD if a['RODZAJ'] == 'kładka' else ROAD, round(wide * 10)] + [round(e * 10) for e in ends] + coded(pts))
+    # The map cuts some of them in two.
+    whole = joined([((a['RODZAJ'], float(a['SZEROKOSC'] or 3)), pts) for g, a in geo.bdot('BUIN_L') if a['RODZAJ'] in ('most', 'kładka', 'wiadukt') for pts in geo.lines(g) if inside(pts)])
+    for (sort, wide), pts in whole:
+        l = math.dist(pts[0], pts[-1]) or 1
+        ux, uy = (pts[-1][0] - pts[0][0]) / l, (pts[-1][1] - pts[0][1]) / l
+        at = lambda d: (pts[0][0] + ux * d, pts[0][1] + uy * d)
+        deck = scanned(points, pts[0], pts[-1], wide / 2)
+        # An embankment is worn at its end: a road reaches its height some metres further.
+        far, rise = (4, 0) if sort == 'kładka' else (12, .05)
+        start, end, *tops = deck or (0, l, *(max(bare(*at(e + s * d)) - rise * d for d in range(far + 1)) for e, s in ((0, -1), (l, 1))))
+        if not deck and abs(tops[0] - tops[1]) > .08 * l:
+            tops = [min(tops)] * 2
+            low = min(np.arange(0, l, .5).tolist(), key=lambda d: ground(*at(d)))
+            if ground(*at(low)) < tops[0] - .5:
+                start = end = low
+        # Outwards until the ground is as high as the deck.
+        ends = []
+        for d, s, z, edge in ((start, -1, tops[0], 0), (end, 1, tops[1], l)):
+            reach = [d + s * k / 2 for k in range(int(2 * max(0, s * (edge - d))) + 25)]
+            ends.append(next((q for q in reach if ground(*at(q)) > z - .15), max(reach, key=lambda q: ground(*at(q)))))
+        inner = [p for p in pts[1:-1] if ends[0] + .5 < (p[0] - pts[0][0]) * ux + (p[1] - pts[0][1]) * uy < ends[1] - .5]
+        out.append([WOOD if sort == 'kładka' else ROAD, round(wide * 10)] + [round(z * 10) for z in tops] + coded([at(ends[0]), *inner, at(ends[1])]))
     return out
+
+
+def beside(spans, x, y, top):
+    """Which trees stay: a trunk that would come up through a bridge was its railing. top: height of the trees' tips."""
+    stay = np.ones(len(x), bool)
+    for _, wide, *ends in spans:
+        p = np.cumsum(np.reshape(ends[2:], (-1, 2)), 0) / 10
+        for a, b in zip(p, p[1:]):
+            l = math.dist(a, b) or 1
+            u, v = (b - a) / l
+            along, off = (x - a[0]) * u + (y - a[1]) * v, abs((y - a[1]) * u - (x - a[0]) * v)
+            stay &= (along < 0) | (along > l) | (off > wide / 20 + .9) | (top < min(ends[:2]) / 10 - 1)
+    return stay
