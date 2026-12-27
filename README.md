@@ -50,7 +50,7 @@ Miesiąc zmienia pola: rzepak kwitnie w maju, zboża dojrzewają w lipcu, w sier
 | Zdjęcia | Wikimedia Commons, wczytywane stamtąd; autor i licencja są przy każdym zdjęciu | |
 | Pogoda | Open-Meteo (CC BY 4.0) | na żywo |
 
-Głosy zwierząt i szum wody: nagrania z Freesound, iNaturalist, xeno-canto i Wikimedia Commons; autorzy i licencje w [public/voices/autorzy.txt](public/voices/autorzy.txt). Pozostałe dźwięki są syntezowane.
+Głosy zwierząt, kroki i szum wody: nagrania z Freesound, iNaturalist, xeno-canto i Wikimedia Commons; autorzy i licencje w [public/voices/autorzy.txt](public/voices/autorzy.txt). Pozostałe dźwięki są syntezowane.
 
 ## Co jest przybliżone
 

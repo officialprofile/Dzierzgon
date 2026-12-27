@@ -1,4 +1,4 @@
-Głosy zwierząt i szum wody to fragmenty tych nagrań, przefiltrowane i z wyrównaną głośnością.
+Głosy zwierząt, szum wody i kroki to fragmenty tych nagrań, przefiltrowane i z wyrównaną głośnością.
 Fragmenty nagrań na licencji CC BY-SA są udostępnione na tej samej licencji.
 
 lark1.mp3: Sylvester Kociniak, CC BY 4.0, https://www.inaturalist.org/sounds/230925
@@ -62,3 +62,11 @@ deer3.mp3: Patrascu Lucian-Marius, CC0, https://www.inaturalist.org/sounds/17145
 fox1.mp3, fox2.mp3, fox3.mp3: Tommy Andriollo, CC BY 4.0, https://www.inaturalist.org/observations/374451863
 fox4.mp3: Andrejus Gaidamavičius, CC BY 4.0, https://www.inaturalist.org/observations/341566866
 stream.mp3: potok Bystra w Zakopanem, GirlWithSoundRecorder, CC0, https://freesound.org/s/841365/
+step_grass.mp3: soundandmelodies, CC0, https://freesound.org/s/852318/
+step_forest.mp3: devy32, CC0, https://freesound.org/s/437455/
+step_gravel.mp3: simonjeffery13, CC0, https://freesound.org/s/750797/
+step_rock.mp3: Vrymaa, CC0, https://freesound.org/s/770085/
+step_snow.mp3: msimmonsvoice, CC0, https://freesound.org/s/719624/
+step_ice.mp3: SoundsLikeYukon, CC0, https://freesound.org/s/732880/
+step_wade.mp3: ChristopherJngs, CC0, https://freesound.org/s/861369/
+step_floor.mp3: ralph.whitehead, CC0, https://freesound.org/s/565716/

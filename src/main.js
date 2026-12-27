@@ -89,7 +89,7 @@ async function start() {
   // What is under the feet, for the sound of a step.
   const underfoot = (x, n) => {
     const y = terrain.height(x, n), kind = terrain.kind(x, n), frozen = terrain.frozen;
-    if (terrain.deck(x, n) > y) return 'rock';
+    if (terrain.deck(x, n) > y) return street(x, n) < 0 ? 'rock' : 'floor';
     if (terrain.water(x, n) > y + .04) return frozen ? 'ice' : 'wade';
     if (stream(x, n) < 0 && !frozen) return uniforms.gone.value.y > .6 ? 'gravel' : 'wade';
     if (street(x, n) < 0 || firm(x, n) < 0) return 'rock';

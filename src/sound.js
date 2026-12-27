@@ -1,9 +1,12 @@
-// Wind, water, steps and stones are synthesised here; the animals and the stream are recordings.
+// Wind, rain, splashes and thunder are synthesised here; the animals, the steps and the stream are recordings.
 
 // Clips in public/voices, <kind>1.mp3 and so on (cut by pipeline/voices.py): [how many, loudness].
 export const CLIPS = {lark: [2, .13], yellowhammer: [2, .12], corncrake: [2, .2], crane: [2, .45], buzzard: [2, .24], geese: [2, .4], roe: [2, .26], frog: [2, .2], toad: [2, .24], reedwarbler: [2, .16], nightingale: [2, .26], eagle: [1, .22],
   stork: [1, .2], swallow: [1, .12], sparrow: [2, .11], dove: [2, .17], starling: [2, .12], wagtail: [1, .11], blackbird: [2, .18], chiffchaff: [1, .13], blackcap: [1, .15], tit: [2, .13], oriole: [1, .24], pigeon: [1, .2],
   jay: [2, .12], robin: [2, .15], thrush: [2, .2], wren: [2, .16], chaffinch: [2, .16], cuckoo: [2, .3], woodpecker: [1, .22], raven: [2, .3], owl: [2, .3], deer: [3, .5], fox: [4, .22]};
+// Steps in public/voices, step_<ground>.mp3: eight in each, one every SLOT seconds; how loud they are.
+export const STEPS = {grass: .19, forest: .09, gravel: .1, rock: .12, snow: .21, ice: .07, wade: .13, floor: .35};
+const SLOT = .6;
 const LOOP = 40;      // seconds of stream.mp3, which runs over by a tenth of a second at both ends
 
 // Who is heard without being seen: [months, where, sun (sine of its height), how often, how far away].
@@ -68,15 +71,25 @@ export function createSound() {
       filter.Q.value = q;
       gain.gain.value = 0;
       src.connect(filter).connect(gain).connect(out);
-      if (file) load(file).then(water => { src.buffer = water; src.loopStart = .1; src.loopEnd = .1 + LOOP; src.start(0, rnd(0, LOOP)); }, () => {});
+      if (file) load(file).then(water => { src.buffer = water; src.loopStart = .1; src.loopEnd = .1 + LOOP; src.start(0, rnd(0, LOOP)); levels.set(gain.gain, {value: 0, from: 0, at: 0, time: 1}); }, () => {});
       else { src.buffer = noise; src.start(0, rnd(0, 3)); }
       return {filter, gain: gain.gain};
     };
     layers = {wind: layer('lowpass', 450, .7), leaves: layer('highpass', 3200, .5),
       stream: layer('highpass', 90, .5, 'stream'), rain: layer('bandpass', 2200, .4), fire: layer('lowpass', 420, .5), lap: layer('bandpass', 420, .5)};
+    for (const ground in STEPS) load(`step_${ground}`).then(eight => { paces[ground] = eight; }, () => {});
   }
 
-  const level = (param, value, time = .6) => param.setTargetAtTime(value, ctx.currentTime, time);
+  // Firefox does not follow the level of a sound that is not playing yet and would begin it at full loudness,
+  // so every change starts from a value worked out here.
+  const levels = new Map();
+  function level(param, value, time = .6) {
+    const now = ctx.currentTime, last = levels.get(param), from = last ? last.value + (last.from - last.value) * Math.exp((last.at - now) / last.time) : param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(from, now);
+    param.setTargetAtTime(value, now, time);
+    levels.set(param, {value, from, at: now, time});
+  }
 
   // One gliding tone: the building block of every voice.
   function tone({at = 0, f, to = f, dur, gain = .1, type = 'sine', pan = 0, vibrato = 0, rate = 30, filter, echo = 1}) {
@@ -124,6 +137,8 @@ export function createSound() {
     src.start(t, rnd(0, 3), dur + .05);
   }
 
+  const paces = {};
+  let pace = 0;
   const loaded = {}, load = file => loaded[file] ??= fetch(`voices/${file}.mp3`).then(r => r.arrayBuffer()).then(data => ctx.decodeAudioData(data));
   // A recording; far: metres to the animal. With the distance its voice grows quiet and dull, and more of it comes back from the woods.
   async function voice(kind, pan = 0, far = 10) {
@@ -145,17 +160,22 @@ export function createSound() {
     return buffer.duration;
   }
 
-  // One step: heel and toe, different on every ground.
-  //          [centre of the noise in Hz, sharpness, length, loudness, crumbs]
-  const STEP = {grass: [900, .5, .1, .32, 0], forest: [520, .6, .12, .34, 1], gravel: [2300, .7, .09, .4, 4], rock: [1150, 1.6, .05, .42, 1],
-    snow: [1900, .5, .17, .42, 3], ice: [2900, 3, .05, .3, 0], wade: [700, .7, .24, .6, 2]};
+  // One step: any of the eight recorded on this ground but the last one, never twice at the same pitch and loudness.
   function step(ground, weight, pan) {
-    const [f, q, dur, gain, crumbs] = STEP[ground], loud = gain * weight * rnd(.8, 1.15), pitch = rnd(.88, 1.14);
-    click({f: 110 * pitch, q: .8, dur: .07, gain: loud * .9, pan, dry: true});
-    click({f: f * pitch, q, dur, gain: loud, pan, dry: true});
-    click({at: .055 / weight, f: f * pitch * 1.18, q, dur: dur * .8, gain: loud * .6, pan, dry: true});
-    for (let i = 0; i < crumbs; i++) click({at: rnd(.01, .13), f: f * rnd(1, 2.2), q: 5, dur: .02, gain: loud * rnd(.2, .55), pan: pan + rnd(-.1, .1), dry: true});
-    if (ground === 'wade') tone({at: .05, f: rnd(320, 460), to: rnd(700, 950), dur: .06, gain: .03 * weight, pan, echo: 0});
+    if (!paces[ground]) return;
+    const src = ctx.createBufferSource(), soft = ctx.createBiquadFilter(), amp = ctx.createGain(), side = ctx.createStereoPanner(), back = ctx.createGain();
+    pace = (pace + 1 + Math.floor(rnd(0, 7))) % 8;
+    src.buffer = paces[ground];
+    src.playbackRate.value = rnd(.93, 1.05);
+    // A light step is duller as well as quieter.
+    soft.type = 'lowpass';
+    soft.frequency.value = 1400 + 3000 * weight;
+    amp.gain.value = STEPS[ground] * weight * rnd(.7, 1);
+    side.pan.value = pan;
+    back.gain.value = .3;
+    src.connect(soft).connect(amp).connect(side).connect(out);
+    side.connect(back).connect(echoBus);
+    src.start(0, pace * SLOT + .03, SLOT - .04);
   }
   // A rush of water: noise that swells and dies away while its colour moves from f[0] through f[1] to f[2].
   function rush({at = 0, type = 'bandpass', f, q = .5, rise, dur, gain, pan = 0}) {
@@ -233,9 +253,9 @@ export function createSound() {
       const t = ctx.currentTime + 24, storm = clamp(env.wind - 1.25), open = env.forest || env.town ? .4 : 1;
       // Gusts come and go; only in bad weather there are no lulls between them. The first seconds are a lull.
       const gust = clamp(.25 + .5 * Math.sin(t * .23) + .35 * Math.sin(t * .61 + 1) + .15 * Math.sin(t * 1.7 + 2) + (env.wind - 1) * .7);
-      const blow = (clamp(env.wind - .5) * .05 + storm * .36) * open * gust, flight = env.above > 3 ? clamp((env.speed - 14) / 60) * .2 : 0;
-      level(layers.wind.gain, blow + flight, .9);
-      level(layers.wind.filter.frequency, 190 + 240 * gust + 300 * flight, 1);
+      const blow = (clamp(env.wind - .5) * .05 + storm * .36) * open * gust, flight = env.above > 3 ? clamp((env.speed - 14) / 60) * .045 : 0;
+      level(layers.wind.gain, blow + flight, flight ? 2.5 : .9);
+      level(layers.wind.filter.frequency, 190 + 240 * gust, 1);
       level(layers.leaves.gain, env.forest && env.above < 40 && !env.winter ? .012 * gust * clamp(env.wind - .8) : 0, 1);
       level(layers.rain.gain, env.winter || env.above > 200 ? 0 : env.rain * .1);
       // The rivers here are slow: they are heard only close by.

@@ -16,7 +16,7 @@ import {createBridges} from '../src/bridges.js';
 import {createPace} from '../src/pace.js';
 import {SPEC, shaping} from '../src/quadruped.js';
 import {finish} from '../src/creature.js';
-import {CLIPS, heard} from '../src/sound.js';
+import {CLIPS, STEPS, heard} from '../src/sound.js';
 import {createNotice, whereabouts} from '../src/notice.js';
 import {lakeGeometry} from '../src/water.js';
 import {readWeirs} from '../src/weirs.js';
@@ -197,7 +197,7 @@ test('every recorded voice is there and its author is named', () => {
     assert.ok(existsSync(new URL(`${kind}${k}.mp3`, at)), `${kind}${k}`);
     assert.ok(credits.includes(`${kind}${k}.mp3`), `author of ${kind}${k}`);
   }
-  assert.ok(existsSync(new URL('stream.mp3', at)) && credits.includes('stream.mp3'));
+  for (const file of ['stream', ...Object.keys(STEPS).map(ground => `step_${ground}`)]) assert.ok(existsSync(new URL(`${file}.mp3`, at)) && credits.includes(`${file}.mp3`), file);
 });
 
 test('animals are heard where and when they call', () => {
